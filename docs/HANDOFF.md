@@ -78,4 +78,5 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
   kiểm tra zip không lỗi, giải nén, xoá zip.
 - Tạo `.gitignore` (data/, runs/, outputs/, weights, .venv/) và thư mục `docs/`, `scripts/`.
 - Cập nhật `AGENTS.md` mục 3–5 theo trạng thái mới.
-- Chưa commit các thay đổi này.
+- Commit `06c2777` và push lên `origin/main`. Git trên lab2 đã có user.name/email;
+  push qua HTTPS dùng tài khoản GitHub đăng nhập trong VS Code (chưa có SSH key).
