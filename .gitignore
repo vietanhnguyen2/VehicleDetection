@@ -1,0 +1,14 @@
+# Data, checkpoints, outputs: kept locally, never committed
+data/
+runs/
+outputs/
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

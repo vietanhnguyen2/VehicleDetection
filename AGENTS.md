@@ -88,13 +88,17 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Tại thời điểm tạo tài liệu này:
+Cập nhật lần cuối: 2026-11-22. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
-- Repository mới có `README.md` với tên project; chưa có code, dataset hay kết quả thực nghiệm.
-- Git đã có initial commit trên nhánh `main` và remote `origin`.
-- Môi trường phát triển được quan sát là macOS trên MacBook Air, shell zsh.
-- Chưa xác nhận chip, RAM, GPU, môi trường train hoặc khả năng sử dụng cloud.
-- Chưa chốt dataset, phiên bản mô hình, dependencies, deadline hoặc quy mô nhóm.
+- Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
+  truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
+  (Ghi chú cũ về macOS/MacBook chỉ là máy client.)
+- Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
+- Data, checkpoint và output để **trong repo** (`data/`, `runs/`, `outputs/`) và được
+  `.gitignore` loại khỏi git. Không có thư mục riêng trên `/mnt/extra_storage`.
+- Chưa có môi trường Python (`uv`), chưa có code xử lý data, chưa train mô hình nào.
+- Chưa chốt phiên bản mô hình, deadline, quy mô nhóm, mức tích hợp đếm xe/điều khiển đèn.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -118,7 +122,7 @@ Video / camera
 - Fine-tune từ pretrained weights là hướng khởi đầu được đề xuất; chưa có yêu cầu train từ đầu.
 - Python, PyTorch, OpenCV và Ultralytics là các công cụ đang được cân nhắc.
 - SUMO cùng TraCI là một phương án mô phỏng điều khiển đèn; chưa được lựa chọn chính thức.
-- UA-DETRAC là một nguồn dữ liệu để khảo sát, chưa phải dataset đã chọn.
+- UA-DETRAC đã được chọn làm dataset chính (2026-11-22); xem `docs/HANDOFF.md`.
 
 Không tự cài toàn bộ stack hoặc xây toàn bộ pipeline khi yêu cầu hiện tại chỉ liên
 quan đến một phần nhỏ. Kiểm tra repo và yêu cầu mới nhất trước khi triển khai.
@@ -130,9 +134,9 @@ quan đến một phần nhỏ. Kiểm tra repo và yêu cầu mới nhất trư
 | Phạm vi nghiệm thu | Mức độ tích hợp/demo, tiêu chí nghiệm thu và deliverables cho các mục tiêu đã có trong proposal |
 | Bối cảnh giao thông | Việt Nam hay bối cảnh khác; giao lộ nào; góc camera cố định hay di động |
 | Lớp phương tiện | Danh sách lớp và quy tắc nhãn; có xe máy hay không |
-| Dữ liệu | Dataset chính, video kiểm thử, annotations và cách chia tập |
+| Dữ liệu | Dataset chính: **đã chốt UA-DETRAC**. Còn mở: giữ 4 lớp hay gộp, tỉ lệ lấy mẫu frame để train, cách tách validation theo video, cách xử lý ignored region |
 | Mô hình | Phiên bản, backbone, kích thước và pretrained checkpoint cho mỗi kiến trúc |
-| Phần cứng | Máy train, máy chạy demo, bộ nhớ và thời gian tính toán có thể dùng |
+| Phần cứng | Máy train: lab2 (3× RTX 3090 dùng chung, chỉ dùng card trống). Còn mở: máy chạy demo, ngân sách GPU-giờ |
 | Real-time | FPS/latency mục tiêu, độ phân giải đầu vào và số luồng video |
 | Đếm xe | Đếm qua vạch, theo hướng, số xe trong vùng hoặc số xe đang chờ |
 | Điều khiển đèn | Môi trường mô phỏng, đầu vào, logic chọn pha và tiêu chí so sánh |
