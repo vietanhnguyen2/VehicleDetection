@@ -88,16 +88,21 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-11-22. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-11-23. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
   truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
   (Ghi chú cũ về macOS/MacBook chỉ là máy client.)
 - Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
-- Data, checkpoint và output để **trong repo** (`data/`, `runs/`, `outputs/`) và được
-  `.gitignore` loại khỏi git. Không có thư mục riêng trên `/mnt/extra_storage`.
-- Chưa có môi trường Python (`uv`), chưa có code xử lý data, chưa train mô hình nào.
+  Ngày 2026-11-23 người dùng chốt **chỉ dùng UA-DETRAC**, không thêm dataset khác
+  (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
+- Dataset đã tải được đọc tại chỗ trong repo và được `.gitignore` loại khỏi Git.
+  Tuân theo quy định lab cho data/checkpoint/output mới. Notebook EDA lưu code
+  và tạo ảnh khi chạy, không lưu ảnh vào Git.
+- Đã có script audit, notebook EDA và cấu hình dependency nhóm `eda` trong
+  `pyproject.toml`. Xem [kết quả audit](docs/dataset.md). Đã chốt quy tắc dữ liệu v1 và
+  tập validation; chưa chuyển nhãn hoặc train.
 - Chưa chốt phiên bản mô hình, deadline, quy mô nhóm, mức tích hợp đếm xe/điều khiển đèn.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
@@ -134,7 +139,7 @@ quan đến một phần nhỏ. Kiểm tra repo và yêu cầu mới nhất trư
 | Phạm vi nghiệm thu | Mức độ tích hợp/demo, tiêu chí nghiệm thu và deliverables cho các mục tiêu đã có trong proposal |
 | Bối cảnh giao thông | Việt Nam hay bối cảnh khác; giao lộ nào; góc camera cố định hay di động |
 | Lớp phương tiện | Danh sách lớp và quy tắc nhãn; có xe máy hay không |
-| Dữ liệu | Dataset chính: **đã chốt UA-DETRAC**. Còn mở: giữ 4 lớp hay gộp, tỉ lệ lấy mẫu frame để train, cách tách validation theo video, cách xử lý ignored region |
+| Dữ liệu | Dataset: **đã chốt chỉ dùng UA-DETRAC** (2026-11-23) và **quy tắc dữ liệu v1 (D1–D8)**: xem `docs/dataset.md` mục "Quyết định dữ liệu v1" và `configs/ua_detrac_split.json`. Còn mở: stride train chính thức (5 hay 10) theo ngân sách GPU, độ phân giải đầu vào |
 | Mô hình | Phiên bản, backbone, kích thước và pretrained checkpoint cho mỗi kiến trúc |
 | Phần cứng | Máy train: lab2 (3× RTX 3090 dùng chung, chỉ dùng card trống). Còn mở: máy chạy demo, ngân sách GPU-giờ |
 | Real-time | FPS/latency mục tiêu, độ phân giải đầu vào và số luồng video |

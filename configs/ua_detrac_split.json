@@ -1,0 +1,32 @@
+{
+  "description": "UA-DETRAC split v1 (2026-11-23). Train videos grouped by camera scene (visual check of per-video median backgrounds); validation takes whole groups. Official test (40 videos) is the holdout. See docs/dataset.md, section 'Quyết định dữ liệu v1'.",
+  "scene_groups": {
+    "G01": ["MVI_20011", "MVI_20012", "MVI_20032", "MVI_20033", "MVI_20034", "MVI_20035", "MVI_20051", "MVI_20052", "MVI_20061", "MVI_20062", "MVI_20063", "MVI_20064", "MVI_20065"],
+    "G02": ["MVI_39761", "MVI_39771"],
+    "G03": ["MVI_39781"],
+    "G04": ["MVI_39801", "MVI_39811", "MVI_39821", "MVI_39851", "MVI_39861"],
+    "G05": ["MVI_39931"],
+    "G06": ["MVI_40131"],
+    "G07": ["MVI_40141"],
+    "G08": ["MVI_40152"],
+    "G09": ["MVI_40161", "MVI_40162", "MVI_40171", "MVI_40172", "MVI_40181"],
+    "G10": ["MVI_40191", "MVI_40192"],
+    "G11": ["MVI_40201", "MVI_40204", "MVI_40211", "MVI_40212", "MVI_40213", "MVI_40241", "MVI_40243", "MVI_40244", "MVI_41063", "MVI_41073", "MVI_63552", "MVI_63553", "MVI_63554", "MVI_63561", "MVI_63562", "MVI_63563"],
+    "G12": ["MVI_40732", "MVI_40751"],
+    "G13": ["MVI_40752"],
+    "G14": ["MVI_40871"],
+    "G15": ["MVI_40962", "MVI_40963"],
+    "G16": ["MVI_40981"],
+    "G17": ["MVI_40991", "MVI_40992"],
+    "G18": ["MVI_63521", "MVI_63525"],
+    "G19": ["MVI_63544"]
+  },
+  "val_groups": ["G03", "G06", "G10", "G13", "G17", "G19"],
+  "frame_sampling": {
+    "train": {"stride": 10, "offset": 1, "note": "pilot setting; final stride chosen by GPU budget (5 or 10)"},
+    "val": {"stride": 10, "offset": 1},
+    "test": {"stride": 1, "note": "all frames present in XML"}
+  },
+  "frames": "only frames that have a record in the XML",
+  "classes": ["car", "bus", "van", "others"]
+}
