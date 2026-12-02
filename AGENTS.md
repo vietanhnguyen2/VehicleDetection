@@ -88,22 +88,21 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-11-23. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-02. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
   truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
-  (Ghi chú cũ về macOS/MacBook chỉ là máy client.)
 - Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
   Ngày 2026-11-23 người dùng chốt **chỉ dùng UA-DETRAC**, không thêm dataset khác
   (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
-- Dataset đã tải được đọc tại chỗ trong repo và được `.gitignore` loại khỏi Git.
-  Tuân theo quy định lab cho data/checkpoint/output mới. Notebook EDA lưu code
-  và tạo ảnh khi chạy, không lưu ảnh vào Git.
-- Đã có script audit, notebook EDA và cấu hình dependency nhóm `eda` trong
-  `pyproject.toml`. Xem [kết quả audit](docs/dataset.md). Đã chốt quy tắc dữ liệu v1 và
-  tập validation; chưa chuyển nhãn hoặc train.
-- Chưa chốt phiên bản mô hình, deadline, quy mô nhóm, mức tích hợp đếm xe/điều khiển đèn.
+- Đã hoàn tất audit/EDA, chốt quy tắc dữ liệu v1 (D1–D8) và `configs/ua_detrac_split.json`.
+- Đã xây khung code đa mô hình trong `src/` (`config`, `data` contracts + `dummy` loader,
+  `models` registry & adapters cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
+  `evaluation` hỗ trợ D4/D5/D6 & speed benchmarker, `inference`, `cli`) cùng `CONTRIBUTING.md`,
+  `configs/experiments/*.yaml`, `docs/architecture_and_plan.md` và bộ test `tests/`.
+- Chưa kết nối dataloader UA-DETRAC thực (`DATASET_REGISTRY["ua_detrac"]` đang để slot chờ PR dataset),
+  chưa chạy train/benchmark chính thức trên GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -346,21 +345,27 @@ Không tự bịa giá trị hyperparameter đã được duyệt, thời gian c
 
 ## 9. Cách làm việc trong repository
 
+- **Quy trình Git:** Đọc [`CONTRIBUTING.md`](CONTRIBUTING.md) trước khi tạo branch, commit hoặc mở PR.
+  Tóm tắt: không commit trực tiếp lên `main` hoặc `dev`; tạo branch từ `dev` theo dạng
+  `feat/<kebab-description>` (hoặc `fix/`, `refactor/`, `docs/`), PR target `dev`,
+  commit theo `<commit_type>(<scope>): <message>`.
+- **Cấu trúc package:** `src` là top-level package (`tool.uv.package = false` trong `pyproject.toml`),
+  import tuyệt đối dạng `from src.models import build_detector` và chạy CLI bằng
+  `uv run python -m src.cli.<train|evaluate|benchmark|infer>`.
+- **Thêm model / biến thể mới:** kế thừa `BaseDetectorAdapter`, gắn `@register_detector("<name>")`,
+  import trong `src/models/__init__.py` và thêm YAML trong `configs/experiments/`.
 - Ưu tiên code dễ đọc, các bước chạy rõ ràng và cấu hình có thể thay đổi.
 - Ưu tiên config và script phục vụ experiments có thể tái lập; giao diện demo chỉ
   triển khai khi có yêu cầu hoặc cần thiết để kiểm tra kết quả.
-- Khi cần các tài liệu nghiên cứu riêng, có thể dùng `docs/literature_review.md`,
-  `docs/experiments.md` và `docs/paper_outline.md` cho khảo sát, kế hoạch thực nghiệm
-  và lập luận paper. Đây là đường dẫn gợi ý, chưa phải các file đã tồn tại.
-- Khi pipeline phát triển, giữ detection, tracking, counting, evaluation và control
-  thành các phần có thể kiểm tra độc lập; chưa cần dựng sẵn framework phức tạp.
+- Khi cần các tài liệu nghiên cứu riêng, dùng [`docs/architecture_and_plan.md`](docs/architecture_and_plan.md)
+  cùng `docs/literature_review.md`, `docs/experiments.md` và `docs/paper_outline.md` khi triển khai.
+- Giữ detection, tracking, counting, evaluation và control thành các phần độc lập có thể kiểm thử riêng.
 - Không hard-code đường dẫn tuyệt đối theo máy cá nhân.
-- Khi thêm dependencies, ghi vào file quản lý môi trường và bổ sung hướng dẫn chạy
-  tương ứng trong `README.md`.
+- Khi thêm dependencies, ghi vào `pyproject.toml` (và cập nhật `README.md`).
 - Không đưa dataset, video dung lượng lớn, weights hoặc output thí nghiệm vào Git
   theo mặc định. Khi thêm các tài nguyên này, dùng `.gitignore` và ghi cách lấy chúng.
-- Chạy kiểm tra phù hợp với thay đổi. Báo rõ điều đã kiểm tra và giới hạn do thiếu
-  dữ liệu, dependencies hoặc phần cứng; không báo đã train/test nếu chưa chạy.
+- Chạy kiểm tra phù hợp với thay đổi (`ruff check src tests` và `pytest`). Báo rõ điều đã kiểm tra
+  và giới hạn do thiếu dữ liệu, dependencies hoặc phần cứng; không báo đã train/test nếu chưa chạy.
 - Khi người dùng chốt một lựa chọn kỹ thuật, cập nhật tài liệu liên quan để agent
   sau không tiếp tục coi lựa chọn đó là chưa quyết định.
 
