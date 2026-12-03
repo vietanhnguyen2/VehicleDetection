@@ -101,8 +101,11 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   `models` registry & adapters cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
   `evaluation` hỗ trợ D4/D5/D6 & speed benchmarker, `inference`, `cli`) cùng `CONTRIBUTING.md`,
   `configs/experiments/*.yaml`, `docs/architecture_and_plan.md` và bộ test `tests/`.
-- Chưa kết nối dataloader UA-DETRAC thực (`DATASET_REGISTRY["ua_detrac"]` đang để slot chờ PR dataset),
+- Chưa kết nối dataloader UA-DETRAC thực (registry hiện chỉ đăng ký `dummy`; UA-DETRAC sẽ được đăng ký khi có bộ nạp thật),
   chưa chạy train/benchmark chính thức trên GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
+- **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
+  không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
+  Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -120,11 +123,11 @@ Video / camera
     -> Mô phỏng và đánh giá
 ```
 
-- Bắt đầu bằng một detector pretrained, chạy trên một video để kiểm tra pipeline.
+- Các đề xuất dùng detector dựng sẵn dưới đây đã được thay bằng quyết định tự triển khai cả bốn model (2026-12-03).
 - YOLO là ứng viên baseline ban đầu; ByteTrack là ứng viên cho tracking.
 - Sau khi baseline hoạt động, mở rộng benchmark sang các kiến trúc trong proposal.
-- Fine-tune từ pretrained weights là hướng khởi đầu được đề xuất; chưa có yêu cầu train từ đầu.
-- Python, PyTorch, OpenCV và Ultralytics là các công cụ đang được cân nhắc.
+- Tự triển khai model từ đầu; không coi việc tắt pretrained weights trên detector dựng sẵn là đáp ứng yêu cầu này.
+- Python, PyTorch và OpenCV là các công cụ nền tảng đang được cân nhắc; Ultralytics không phải triển khai model cuối.
 - SUMO cùng TraCI là một phương án mô phỏng điều khiển đèn; chưa được lựa chọn chính thức.
 - UA-DETRAC đã được chọn làm dataset chính (2026-11-22); xem `docs/HANDOFF.md`.
 

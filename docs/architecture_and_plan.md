@@ -2,6 +2,12 @@
 
 > Tài liệu này tổng hợp lộ trình thực hiện dự án **Real-Time Vehicle Detection and Counting for Adaptive Traffic Signal Control**, lựa chọn 4 họ kiến trúc detector để benchmark, phân tích sự khác biệt giữa xử lý dữ liệu video và ảnh tĩnh (liên kết trực tiếp với kết quả audit UA-DETRAC trong [`docs/dataset.md`](dataset.md)), và kiến trúc code base đa mô hình trong `src/`.
 
+**Quyết định mới nhất (2026-12-03):** cả Faster R-CNN, FCOS, DETR và YOLO sẽ được tự triển khai từ đầu,
+thay vì dùng detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics.
+Nhánh hiện tại cung cấp hạ tầng dùng chung và các adapter thư viện ban đầu; việc triển khai bốn model
+tự viết là công việc tiếp theo. Các tên checkpoint, phiên bản thư viện và recipe bên dưới là tham khảo
+của khung hiện tại, không phải lựa chọn triển khai cuối đã được duyệt.
+
 ## 1. Lộ trình thực hiện từng bước
 
 Lộ trình bám sát proposal gốc trong [`AGENTS.md`](../AGENTS.md) và trạng thái thực tế trong [`docs/HANDOFF.md`](HANDOFF.md):

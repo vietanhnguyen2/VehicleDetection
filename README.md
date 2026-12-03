@@ -4,6 +4,11 @@
 
 Khung nghiên cứu và huấn luyện đa mô hình cho bài toán phát hiện phương tiện giao thông theo thời gian thực trên video (so sánh **Faster R-CNN**, **FCOS**, **DETR**, **YOLO** về độ chính xác, tốc độ suy luận và hiệu quả tính toán; làm nền tảng cho phân tích lỗi & cải tiến xe nhỏ / xe bị che khuất).
 
+**Hướng triển khai đã chốt (2026-12-03):** tự viết cả bốn kiến trúc model từ đầu.
+Các adapter Torchvision, Hugging Face và Ultralytics hiện có chỉ là khung tích hợp ban đầu;
+model tự triển khai và dataloader UA-DETRAC thực sẽ được bổ sung ở các bước tiếp theo.
+Các lệnh dùng adapter thư viện bên dưới mô tả trạng thái code hiện tại.
+
 ## Tài liệu chính
 
 - [Quy trình Git, branch & Pull Request](CONTRIBUTING.md)

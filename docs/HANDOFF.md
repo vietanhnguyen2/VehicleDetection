@@ -8,15 +8,19 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 ## Trạng thái nhanh
 
 - **Giai đoạn hiện tại:** Hoàn tất khung code đa mô hình (`src/`, `configs/experiments/`, `tests/`, `CONTRIBUTING.md`) trên nhánh `feat/multi-model-framework` (tách từ `dev`).
+- **Registry dữ liệu:** gọi qua `build_dataloaders(config)`; hiện chỉ đăng ký `dummy`, UA-DETRAC sẽ được đăng ký khi có bộ nạp thật.
+- **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **Việc tiếp theo:**
   1. Review & merge PR `feat/multi-model-framework` vào `dev`.
   2. Tách nhánh `feat/ua-detrac-dataloader` từ `dev` để cài `UADetracDataset` theo [Quyết định dữ liệu v1](dataset.md#quyết-định-dữ-liệu-v1-2026-11-23) & `configs/ua_detrac_split.json`, đăng ký vào `DATASET_REGISTRY["ua_detrac"]`, kiểm chứng overlay rồi chạy baseline 4 kiến trúc trên GPU lab2.
-- **Đang chờ người dùng:** xác nhận push `dev` + mở PR `feat/multi-model-framework -> dev`, và sau đó chốt độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
+- **Đã được người dùng duyệt:** push nhánh `feat/multi-model-framework` và mở PR vào `dev` (2026-12-03).
+- **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
 ## Quyết định đã chốt
 
 | Ngày | Quyết định | Lý do |
 | --- | --- | --- |
+| 2026-12-03 | **Tự triển khai từ đầu cả bốn model**, không dùng detector dựng sẵn từ Torchvision / Hugging Face / Ultralytics làm triển khai cuối | Người dùng xác nhận khi duyệt khung code và yêu cầu mở PR vào `dev`; giữ giao diện dùng chung để tích hợp model tự viết |
 | 2026-11-22 | Dataset chính là **UA-DETRAC** (bản chính thức của tác giả) | Video từ camera cố định ở đường (cầu vượt, phần lớn không phải giao lộ); có nhãn che khuất, truncation, thời tiết, ID xe; split train/test theo video có sẵn |
 | 2026-11-23 | **Chỉ dùng UA-DETRAC**, không thêm dataset khác | Khớp nhất với phần Contents của proposal (benchmark 4 detector, xe nhỏ/che khuất; box do người gán, có nhãn che khuất). Đã cân nhắc FLUID/SinD (drone, có pha đèn, nhãn nhiều khả năng do máy sinh), TSBOW, MIO-TCD, AI City Track 1. **Giới hạn phải ghi trong paper:** không có cảnh nhìn trọn giao lộ, không có vạch/hướng đếm hay pha đèn, không có nhãn xe hai bánh; phần đếm xe/đèn sẽ phải tự định nghĩa vạch đếm trên video UA-DETRAC hoặc dùng mô phỏng |
 | 2026-11-22 | Tải và giữ **toàn bộ frame** (không lấy mẫu khi tải) | ~10 GB là chấp nhận được; linh hoạt khi đổi tỉ lệ lấy mẫu hoặc chạy video liên tục cho đếm xe |
@@ -28,7 +32,7 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 - Stride train chính thức (5 hay 10) — chốt theo ngân sách GPU sau lần chạy thử.
 - Độ phân giải đầu vào cho benchmark (biến kiểm soát; xem `docs/dataset.md` EDA chi tiết mục 1).
-- Phiên bản 4 mô hình (đề xuất: Faster R-CNN R50-FPN, FCOS R50-FPN, Deformable DETR hoặc RT-DETR, YOLOv8/YOLO11) và framework (MMDetection + Ultralytics).
+- Phiên bản, backbone và kích thước cụ thể của bốn model tự triển khai; các phiên bản trong YAML hiện tại là tham khảo của adapter ban đầu.
 - Deadline, số thành viên, yêu cầu nộp, mức tích hợp đếm xe/điều khiển đèn.
 
 ## Data hiện có
@@ -72,6 +76,11 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-03 (review khung code và định hướng model)
+- Người dùng duyệt khung code và yêu cầu mở PR `feat/multi-model-framework -> dev`.
+- Giữ `build_dataloaders(config)` làm điểm gọi chung, bỏ placeholder UA-DETRAC khỏi registry; chỉ đăng ký dataset khi có bộ nạp thật.
+- Chốt tự triển khai Faster R-CNN, FCOS, DETR và YOLO từ đầu; các adapter thư viện hiện tại sẽ được thay thế trong các bước sau.
 
 ### 2026-12-02 (khung code đa mô hình & quy chuẩn Git)
 - Tạo branch `dev` từ `main` và branch làm việc `feat/multi-model-framework` từ `dev`.
