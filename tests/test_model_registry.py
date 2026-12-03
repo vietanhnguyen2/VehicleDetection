@@ -85,6 +85,10 @@ def test_torchvision_adapters_offline_contract(architecture: str, variant: str, 
         score_thresh=0.05,
     )
     model = build_detector(cfg)
+    # The detector must normalize once, while retaining its resize/padding.
+    normalized, _ = model.detector.transform([torch.full((3, 128, 160), 0.5)], None)
+    expected = torch.tensor([(0.5 - 0.485) / 0.229, (0.5 - 0.456) / 0.224, (0.5 - 0.406) / 0.225])
+    torch.testing.assert_close(normalized.tensors[0, :, 0, 0], expected)
     model.train()
     step = model.compute_loss(images, targets)
     assert torch.isfinite(step.total_loss)
