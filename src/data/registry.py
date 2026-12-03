@@ -63,15 +63,6 @@ DATASET_REGISTRY = DatasetRegistry()
 DATASET_REGISTRY.register("dummy")(build_dummy_loaders)
 
 
-@DATASET_REGISTRY.register("ua_detrac")
-def _ua_detrac_placeholder(config: ExperimentConfig):
-    raise NotImplementedError(
-        "The UA-DETRAC dataloader is intentionally deferred to the dataset feature PR "
-        "(e.g. `feat/ua-detrac-dataloader`). To smoke-test any detector architecture right now, "
-        "override `data.dataset=dummy`."
-    )
-
-
 def build_dataloaders(config: ExperimentConfig) -> DataLoaderBundle:
     """Build train/val/(optional)test loaders for `config.data.dataset`."""
     return DATASET_REGISTRY.build(config)

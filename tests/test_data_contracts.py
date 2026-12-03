@@ -72,7 +72,7 @@ def test_contracts_validate_strictly() -> None:
     assert set(pred.as_dict()) == {"boxes", "scores", "labels"}
 
 
-def test_dummy_dataset_and_registry_slots() -> None:
+def test_dummy_dataset_and_registry() -> None:
     ds = DummyDetectionDataset(num_samples=5, image_size=(96, 128), num_classes=4, seed=11)
     images, targets = detection_collate([ds[0], ds[1]])
     validate_images(images)
@@ -80,11 +80,11 @@ def test_dummy_dataset_and_registry_slots() -> None:
     assert "ignored_regions" in targets[0]
     assert "occlusion_ratio" in targets[0]
 
-    assert {"dummy", "ua_detrac"}.issubset(set(DATASET_REGISTRY.names()))
+    assert DATASET_REGISTRY.names() == ("dummy",)
     cfg = ExperimentConfig()
     bundle = build_dataloaders(cfg)
     assert len(bundle.train.dataset) == cfg.data.num_train_samples
 
     cfg_detrac = ExperimentConfig.from_dict({"data": {"dataset": "ua_detrac"}})
-    with pytest.raises(NotImplementedError, match="feat/ua-detrac-dataloader"):
+    with pytest.raises(KeyError, match="Unknown dataset 'ua_detrac'"):
         build_dataloaders(cfg_detrac)
