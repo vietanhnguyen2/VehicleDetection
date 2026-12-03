@@ -7,14 +7,15 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** Khung đa mô hình đã được merge vào `dev` qua PR #1. Người dùng đã duyệt toàn bộ phần 1–3 của bộ đọc UA-DETRAC trên nhánh `feat/ua-detrac-dataloader`; code được chia thành các commit theo chức năng. Chờ người dùng chạy dữ liệu thật trên Kaggle/server.
+- **Giai đoạn hiện tại:** Khung đa mô hình và data/transform đã merge vào `dev` qua PR #1/#2. Trên nhánh `feat/fcos-from-scratch`, người dùng đã duyệt kiến trúc FCOS và việc bỏ adapter Torchvision, yêu cầu commit phần này.
 - **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
-- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, augment và normalize. Augment train có công tắc chung và xác suất từng phép; Dataset vẫn trả `[0, 1]` và model gọi Normalize dùng chung. Người dùng đã yêu cầu commit/push và mở PR vào `dev`.
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, augment và normalize. Augment train có công tắc chung và xác suất từng phép; Dataset vẫn trả `[0, 1]` và model gọi Normalize dùng chung. Đã merge qua PR #2.
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
+- **FCOS:** đã có kiến trúc tự viết và đã bỏ adapter Torchvision theo review. Chưa đăng ký FCOS trong registry đến khi nối loss/predict; YAML FCOS chưa dùng để train được ở checkpoint này.
 - **Việc tiếp theo:**
-  1. Review PR phần data/transform vào `dev` trước khi merge.
+  1. Phần tiếp theo là target assignment/loss, rồi decode/NMS và tích hợp config/registry; chờ người dùng yêu cầu tiếp tục.
   2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
-- **Đã được người dùng duyệt:** commit/push nhánh `feat/ua-detrac-dataloader` và mở PR vào `dev`, mô tả tiếng Anh đầy đủ phần data/transform (2026-12-03); khung `feat/multi-model-framework` đã merge qua PR #1.
+- **Đã được người dùng duyệt:** kiến trúc FCOS tái sử dụng từ code standalone, bỏ adapter Torchvision và commit phần này (2026-12-03). Chưa yêu cầu push phần FCOS.
 - **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
 ## Quyết định đã chốt
@@ -81,6 +82,16 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-03 (FCOS — kiến trúc đã duyệt)
+- Người dùng duyệt phần kiến trúc và việc bỏ adapter thư viện, yêu cầu commit; chưa yêu cầu push hoặc triển khai phần tiếp theo.
+- Sau review, người dùng yêu cầu bỏ adapter FCOS Torchvision: xóa `adapter.py`, bỏ export `FCOSAdapter` và đăng ký FCOS cũ. Giữ kiến trúc `FCOS` để dùng trực tiếp; chưa train/predict qua registry cho đến bước tích hợp loss/postprocess. Các adapter model khác giữ nguyên.
+- Tái sử dụng ResNet50, FPN, FCOSHead và FCOS từ thư mục FCOS standalone của người dùng; giữ thuật toán và cách khởi tạo, rút gọn comment tiếng Anh và thêm type hints.
+- `num_classes` là tham số bắt buộc, bỏ phụ thuộc config VOC 20 lớp. Backbone có tùy chọn ImageNet V1; mặc định khởi tạo ngẫu nhiên, FPN/head không dùng detector pretrained.
+- Forward nhận tensor đã normalize và pad, trả ba nhánh class logits / khoảng cách pixel l/t/r/b / centerness logits cùng features P3–P7. Không thêm normalize/padding riêng.
+- Chuyển `src/models/fcos.py` thành package chứa kiến trúc; registry không còn xây FCOS thư viện khi yêu cầu `architecture=fcos`.
+- Chỉ kiểm tra forward/backward kiến trúc bằng tensor mẫu; chưa có loss detection, target assignment hoặc decode/NMS cho model mới. Chưa train dữ liệu thật/GPU.
+- Kiểm tra: 9 test kiến trúc và toàn bộ 122 test pass trên CPU; Ruff pass. Lượt full suite đầu lỗi quyền truy cập thư mục temp mặc định Windows; chạy lại với `--basetemp=.test_tmp/<folder-moi>` đã pass. Test dùng một CPU thread để giảm chi phí tensor nhỏ.
 
 ### 2026-12-03 (commit và PR data/transform)
 - Người dùng yêu cầu commit phần transform/augment còn lại, push nhánh `feat/ua-detrac-dataloader` và tạo PR vào `dev` với mô tả tiếng Anh bao quát toàn bộ thay đổi so với `dev`.

@@ -36,7 +36,7 @@ VehicleDetection/
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, dataset registry
-│   ├── models/                      # BaseDetectorAdapter, MODEL_REGISTRY (faster_rcnn, fcos, detr, yolo, dummy)
+│   ├── models/                      # Registry (faster_rcnn, detr, yolo, dummy); kiến trúc FCOS tự viết
 │   ├── training/                    # Trainer chung (AMP, resume, early stop, timing, JSONL history)
 │   ├── evaluation/                  # DetectionEvaluator (COCO/simple, ignore D6, subgroups D4-D5) & benchmarker
 │   ├── inference/                   # Suy luận ảnh đơn / chuỗi frame video & vẽ kết quả
@@ -69,11 +69,14 @@ uv sync --group eda                  # Notebook EDA UA-DETRAC
 uv run python -m src.cli.train --config configs/experiments/smoke_dummy.yaml
 ```
 
-### 2. Chạy thử một kiến trúc thực tế (ví dụ Faster R-CNN hoặc FCOS) với dữ liệu giả
+### 2. Chạy thử Faster R-CNN với dữ liệu giả
+
+FCOS đang được chuyển sang triển khai from scratch trong `src/models/fcos/`.
+Kiến trúc đã có; cấu hình FCOS chưa chạy qua CLI được cho đến khi tích hợp loss/predict.
 
 ```bash
 uv run python -m src.cli.train \
-  --config configs/experiments/fcos_r50_fpn.yaml \
+  --config configs/experiments/faster_rcnn_r50_fpn.yaml \
   --override data.dataset=dummy \
   --override model.pretrained=false \
   --override model.pretrained_backbone=false \

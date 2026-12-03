@@ -1,4 +1,4 @@
-"""Tests for MODEL_REGISTRY and all four detector family adapters + dummy adapter."""
+"""Tests for the registry and currently integrated detector adapters."""
 
 from __future__ import annotations
 
@@ -23,9 +23,20 @@ from src.models.detr import (
 from src.models.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
 
 
-def test_registry_contains_all_proposal_families() -> None:
+def test_registry_contains_integrated_detectors() -> None:
     names = set(MODEL_REGISTRY.names())
-    assert {"dummy", "faster_rcnn", "fcos", "detr", "yolo"}.issubset(names)
+    assert {"dummy", "faster_rcnn", "detr", "yolo"}.issubset(names)
+
+
+def test_unintegrated_fcos_does_not_build_a_library_detector() -> None:
+    cfg = ModelConfig(
+        architecture="fcos",
+        variant="resnet50_fpn",
+        pretrained=False,
+        pretrained_backbone=False,
+    )
+    with pytest.raises(KeyError, match="fcos"):
+        build_detector(cfg)
 
 
 def test_dummy_adapter_train_backward_and_predict(sample_batch) -> None:
@@ -63,20 +74,13 @@ def test_dummy_adapter_train_backward_and_predict(sample_batch) -> None:
         assert bool(((pred.labels >= 0) & (pred.labels < cfg.num_classes)).all().item())
 
 
-@pytest.mark.parametrize(
-    "architecture,variant",
-    [
-        ("faster_rcnn", "mobilenet_v3_large_fpn"),
-        ("fcos", "resnet50_fpn"),
-    ],
-)
-def test_torchvision_adapters_offline_contract(architecture: str, variant: str, sample_batch) -> None:
-    """Exercise real Torchvision Faster R-CNN & FCOS adapters without downloading weights."""
+def test_faster_rcnn_adapter_offline_contract(sample_batch) -> None:
+    """Exercise the Faster R-CNN adapter without downloading weights."""
     pytest.importorskip("torchvision")
     images, targets = sample_batch
     cfg = ModelConfig(
-        architecture=architecture,
-        variant=variant,
+        architecture="faster_rcnn",
+        variant="mobilenet_v3_large_fpn",
         num_classes=4,
         pretrained=False,
         pretrained_backbone=False,

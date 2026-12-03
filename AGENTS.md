@@ -123,6 +123,14 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
   Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
+- **FCOS (2026-12-03):** data/transform đã merge vào `dev` qua PR #2. Nhánh
+  `feat/fcos-from-scratch` bắt đầu từ `dev` mới nhất; người dùng duyệt làm kiến trúc trước.
+  `src/models/fcos/` đã có ResNet50, FPN, head và FCOS tái sử dụng từ code standalone của người dùng,
+  nhận `num_classes` rõ ràng, không phụ thuộc config VOC. Forward nhận tensor đã normalize/pad,
+  trả raw predictions và P3–P7. Loss, target assignment và decode/NMS chưa tích hợp.
+  Theo review của người dùng, đã bỏ adapter FCOS Torchvision và export `FCOSAdapter`.
+  FCOS chưa đăng ký trong registry cho đến khi có loss/predict tự viết; gọi `build_detector`
+  với `architecture=fcos` hiện báo chưa đăng ký, không dùng detector thư viện thay thế.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
