@@ -21,6 +21,7 @@ from src.data.contracts import (
     validate_images,
     validate_targets,
 )
+from src.data.transform import Normalize
 from src.models.base import BaseDetectorAdapter
 
 
@@ -30,6 +31,12 @@ class TorchvisionDetectionAdapter(BaseDetectorAdapter):
     def __init__(self, model_config: ModelConfig, detector: nn.Module) -> None:
         super().__init__(model_config)
         self.detector = detector
+        # Keep resize/padding, but use the shared normalization implementation.
+        if hasattr(detector, "transform"):
+            detector.transform.normalize = Normalize(
+                mean=detector.transform.image_mean,
+                std=detector.transform.image_std,
+            )
 
     def _backbone_param_keywords(self) -> tuple[str, ...]:
         default = ("detector.backbone", "backbone")

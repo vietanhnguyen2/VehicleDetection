@@ -5,13 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Sequence
 
-import numpy as np
 import torch
 from PIL import Image, ImageDraw
 from torch import Tensor
 
 from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
+from src.data.transform import ToTensor
 from src.models.base import BaseDetectorAdapter
 from src.models.registry import build_detector
 from src.training.checkpointing import load_weights
@@ -30,9 +30,7 @@ _CLASS_PALETTE: tuple[str, ...] = (
 
 def pil_to_tensor(image: Image.Image) -> Tensor:
     """Convert an RGB PIL image into a [3, H, W] float32 Tensor in [0.0, 1.0]."""
-    rgb = image.convert("RGB")
-    arr = np.asarray(rgb, dtype=np.float32) / 255.0
-    return torch.from_numpy(arr).permute(2, 0, 1).contiguous()
+    return ToTensor()(image)
 
 
 def draw_detections(

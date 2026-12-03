@@ -13,6 +13,7 @@ from src.data.contracts import (
 from src.data.dummy import DummyDetectionDataset, build_dummy_loaders
 from src.data.registry import DATASET_REGISTRY, DataLoaderBundle, build_dataloaders
 from src.data.sampler import ResumableBatchSampler
+from src.data.ua_detrac import UADetracDataset, build_ua_detrac_loaders
 
 __all__ = [
     "DATASET_REGISTRY",
@@ -23,9 +24,11 @@ __all__ = [
     "ResumableBatchSampler",
     "TargetDict",
     "TrainStepOutput",
+    "UADetracDataset",
     "batch_images",
     "build_dataloaders",
     "build_dummy_loaders",
+    "build_ua_detrac_loaders",
     "detection_collate",
     "move_targets_to_device",
     "validate_images",

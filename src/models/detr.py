@@ -23,11 +23,9 @@ from src.data.contracts import (
     validate_images,
     validate_targets,
 )
+from src.data.transform import Normalize
 from src.models.base import BaseDetectorAdapter
 from src.models.registry import register_detector
-
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 def xyxy_to_normalized_cxcywh(boxes: Tensor, height: int, width: int) -> Tensor:
@@ -64,8 +62,7 @@ def prepare_detr_inputs(
 ) -> tuple[Tensor, Tensor, list[tuple[int, int]]]:
     """Normalize RGB [0, 1] images, optionally resize preserving aspect, pad, and build pixel_mask."""
     image_list = validate_images(images)
-    mean = torch.tensor(IMAGENET_MEAN, dtype=torch.float32, device=device).view(3, 1, 1)
-    std = torch.tensor(IMAGENET_STD, dtype=torch.float32, device=device).view(3, 1, 1)
+    normalize = Normalize()
 
     original_sizes: list[tuple[int, int]] = []
     processed: list[Tensor] = []
@@ -86,7 +83,7 @@ def prepare_detr_inputs(
                     mode="bilinear",
                     align_corners=False,
                 ).squeeze(0)
-        processed.append((tensor - mean) / std)
+        processed.append(normalize(tensor))
 
     pixel_values, resized_sizes = batch_images(processed, size_divisible=size_divisible)
     bsz, _, pad_h, pad_w = pixel_values.shape

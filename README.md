@@ -6,7 +6,7 @@ Khung nghiên cứu và huấn luyện đa mô hình cho bài toán phát hiện
 
 **Hướng triển khai đã chốt (2026-12-03):** tự viết cả bốn kiến trúc model từ đầu.
 Các adapter Torchvision, Hugging Face và Ultralytics hiện có chỉ là khung tích hợp ban đầu;
-model tự triển khai và dataloader UA-DETRAC thực sẽ được bổ sung ở các bước tiếp theo.
+DataLoader UA-DETRAC đã có; model tự triển khai sẽ được bổ sung ở các bước tiếp theo.
 Các lệnh dùng adapter thư viện bên dưới mô tả trạng thái code hiện tại.
 
 ## Tài liệu chính
@@ -14,6 +14,7 @@ Các lệnh dùng adapter thư viện bên dưới mô tả trạng thái code h
 - [Quy trình Git, branch & Pull Request](CONTRIBUTING.md)
 - [Lộ trình nghiên cứu, lựa chọn 4 kiến trúc & xử lý dữ liệu video](docs/architecture_and_plan.md)
 - [Tóm tắt dữ liệu UA-DETRAC và quyết định dữ liệu v1 (D1–D8)](docs/dataset.md)
+- [Cấu hình DataLoader và xem box UA-DETRAC trên server/Kaggle](docs/ua_detrac_usage.md)
 - [Tiến độ hiện tại & bước tiếp theo](docs/HANDOFF.md)
 - [Ngữ cảnh dự án cho coding agent](AGENTS.md)
 
@@ -31,7 +32,7 @@ VehicleDetection/
 │       └── yolo11m.yaml
 ├── docs/                            # Tài liệu nghiên cứu, EDA, lộ trình, handoff
 ├── notebooks/                       # Notebook EDA (lưu không kèm output)
-├── scripts/                         # Script tải và audit UA-DETRAC
+├── scripts/                         # Script tải, audit và vẽ box UA-DETRAC
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, dataset registry
