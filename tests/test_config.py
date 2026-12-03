@@ -66,3 +66,42 @@ def test_model_config_validation_rejects_bad_values() -> None:
         ModelConfig(min_size=800, max_size=640)
     with pytest.raises(ValueError, match="score_thresh"):
         ModelConfig(score_thresh=1.5)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("horizontal_flip_prob", -0.1),
+    ("horizontal_flip_prob", 1.1),
+    ("horizontal_flip_prob", float("nan")),
+    ("brightness", -1),
+    ("contrast", float("inf")),
+    ("saturation", True),
+    ("augment_enabled", 1),
+    ("color_jitter_prob", 1.1),
+    ("blur_prob", -0.1),
+    ("grayscale_prob", float("nan")),
+    ("blur_kernel_size", 2),
+    ("blur_sigma", [2.0, 0.1]),
+])
+def test_data_augmentation_config_rejects_invalid_values(key: str, value) -> None:
+    with pytest.raises(ValueError):
+        ExperimentConfig.from_dict({"data": {key: value}})
+
+
+def test_data_augmentation_settings_roundtrip_through_yaml(tmp_path: Path) -> None:
+    config = ExperimentConfig.from_dict({"data": {
+        "horizontal_flip_prob": 0.5, "brightness": 0.2, "contrast": 0.3, "saturation": 0.1,
+        "augment_enabled": True, "color_jitter_prob": 0.8,
+        "blur_prob": 0.2, "blur_kernel_size": 5, "blur_sigma": [0.2, 1.5], "grayscale_prob": 0.1,
+    }})
+    path = tmp_path / "augmentation.yaml"
+    save_experiment_config(config, path)
+    restored = load_experiment_config(path)
+    assert restored.data.horizontal_flip_prob == 0.5
+    assert restored.data.brightness == 0.2
+    assert restored.data.contrast == 0.3
+    assert restored.data.saturation == 0.1
+    assert restored.data.augment_enabled is True
+    assert restored.data.color_jitter_prob == 0.8
+    assert restored.data.blur_prob == 0.2 and restored.data.blur_kernel_size == 5
+    assert restored.data.blur_sigma == (0.2, 1.5)
+    assert restored.data.grayscale_prob == 0.1

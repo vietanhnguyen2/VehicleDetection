@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +18,16 @@ class DataConfig:
     val_stride: int = 10
     test_stride: int = 1
     mask_ignored_on_train: bool = True
+    augment_enabled: bool = True
+    horizontal_flip_prob: float = 0.0
+    color_jitter_prob: float = 1.0
+    brightness: float = 0.0
+    contrast: float = 0.0
+    saturation: float = 0.0
+    blur_prob: float = 0.0
+    blur_kernel_size: int = 3
+    blur_sigma: tuple[float, float] = (0.1, 2.0)
+    grayscale_prob: float = 0.0
     # Synthetic dataset defaults for smoke tests before connecting real data.
     num_train_samples: int = 32
     num_val_samples: int = 8
@@ -27,6 +38,46 @@ class DataConfig:
         if not isinstance(self.dataset, str) or not self.dataset.strip():
             raise ValueError("data.dataset must be a non-empty string")
         self.dataset = self.dataset.strip().lower()
+
+        if not isinstance(self.augment_enabled, bool):
+            raise ValueError("data.augment_enabled must be a boolean")
+
+        for name in (
+            "horizontal_flip_prob", "color_jitter_prob", "blur_prob", "grayscale_prob",
+            "brightness", "contrast", "saturation",
+        ):
+            value = getattr(self, name)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                raise ValueError(f"data.{name} must be a finite non-negative number")
+        for name in ("horizontal_flip_prob", "color_jitter_prob", "blur_prob", "grayscale_prob"):
+            if getattr(self, name) > 1:
+                raise ValueError(f"data.{name} must be between 0 and 1")
+
+        if (
+            isinstance(self.blur_kernel_size, bool)
+            or not isinstance(self.blur_kernel_size, int)
+            or self.blur_kernel_size <= 0
+            or self.blur_kernel_size % 2 == 0
+        ):
+            raise ValueError("data.blur_kernel_size must be a positive odd integer")
+        if (
+            len(self.blur_sigma) != 2
+            or any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value <= 0
+                for value in self.blur_sigma
+            )
+            or self.blur_sigma[0] > self.blur_sigma[1]
+        ):
+            raise ValueError("data.blur_sigma must contain two positive finite values in order")
+
         for name in ("train_stride", "val_stride", "test_stride"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:

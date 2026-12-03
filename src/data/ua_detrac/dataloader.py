@@ -11,6 +11,13 @@ from torch.utils.data import DataLoader
 from src.config.experiment import ExperimentConfig
 from src.data.collate import detection_collate
 from src.data.sampler import ResumableBatchSampler
+from src.data.transform import (
+    ColorJitter,
+    Compose,
+    GaussianBlur,
+    RandomGrayscale,
+    RandomHorizontalFlip,
+)
 from src.data.ua_detrac.dataset import UADetracDataset
 
 
@@ -47,6 +54,29 @@ def build_ua_detrac_loaders(config: ExperimentConfig) -> tuple[DataLoader, DataL
     val_videos = sorted(video for group in val_groups for video in groups[group])
     train_videos = sorted(set(all_videos) - set(val_videos))
 
+    # Random augmentation is only used for training.
+    transforms = []
+    if config.data.augment_enabled:
+        if config.data.horizontal_flip_prob > 0:
+            transforms.append(RandomHorizontalFlip(p=config.data.horizontal_flip_prob))
+        if config.data.color_jitter_prob > 0 and any((
+            config.data.brightness, config.data.contrast, config.data.saturation,
+        )):
+            transforms.append(ColorJitter(
+                brightness=config.data.brightness,
+                contrast=config.data.contrast,
+                saturation=config.data.saturation,
+                p=config.data.color_jitter_prob,
+            ))
+        if config.data.blur_prob > 0:
+            transforms.append(GaussianBlur(
+                kernel_size=config.data.blur_kernel_size,
+                sigma=config.data.blur_sigma,
+                p=config.data.blur_prob,
+            ))
+        if config.data.grayscale_prob > 0:
+            transforms.append(RandomGrayscale(p=config.data.grayscale_prob))
+
     # Mask ignore regions only in the training dataset.
     train_ds = UADetracDataset(
         root,
@@ -54,6 +84,7 @@ def build_ua_detrac_loaders(config: ExperimentConfig) -> tuple[DataLoader, DataL
         class_names=config.model.class_names,
         stride=config.data.train_stride,
         mask_ignored=config.data.mask_ignored_on_train,
+        transforms=Compose(transforms),
     )
     val_ds = UADetracDataset(
         root,

@@ -548,3 +548,83 @@ def test_preview_runs_as_a_command_line_module(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert len(list(output.glob("*.png"))) == 1
+
+
+def test_dataset_applies_augment_before_filling_ignore_gray(tmp_path: Path) -> None:
+    from src.data.transform import ColorJitter, Compose, RandomHorizontalFlip
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1), ignored='<box left="60" top="0" width="20" height="48"/>')
+    dataset = UADetracDataset(
+        tmp_path,
+        mask_ignored=True,
+        transforms=Compose([RandomHorizontalFlip(p=1), ColorJitter(brightness=0.3)]),
+    )
+    image, target = dataset[0]
+    torch.testing.assert_close(target["boxes"], torch.tensor([[57.5, 3.25, 77.5, 13.25]]))
+    torch.testing.assert_close(target["ignored_regions"], torch.tensor([[0., 0., 20., 48.]]))
+    assert torch.all(image[:, :, :20] == 0.5)
+    assert target["boxes_xywh_original"].tolist() == [[2.5, 3.25, 20, 10]]
+    assert target["track_ids"].tolist() == [7]
+
+
+def test_loader_augments_only_train_when_enabled(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.data.horizontal_flip_prob = 1.0
+    bundle = build_dataloaders(ua_config)
+    train_image, train_target = bundle.train.dataset[0]
+    val_image, val_target = bundle.val.dataset[0]
+    torch.testing.assert_close(train_target["boxes"], torch.tensor([[45., 10., 65., 20.]]))
+    torch.testing.assert_close(train_target["ignored_regions"], torch.tensor([[60., 10., 70., 20.]]))
+    assert torch.all(train_image[:, 10:20, 60:70] == 0.5)
+    assert val_target["track_ids"].tolist() == [7, 8]
+    assert val_target["boxes"].tolist() == [[10, 10, 30, 20], [15, 10, 35, 20]]
+    assert float(val_image[0, 12, 12]) > 0.8
+    assert bundle.test.dataset.transforms is None
+
+
+def test_master_augment_switch_disables_all_configured_transforms(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.data.augment_enabled = False
+    ua_config.data.horizontal_flip_prob = 1
+    ua_config.data.brightness = 0.5
+    ua_config.data.blur_prob = 1
+    ua_config.data.grayscale_prob = 1
+    dataset = build_dataloaders(ua_config).train.dataset
+    rng = torch.get_rng_state()
+    image, target = dataset[0]
+    assert torch.equal(rng, torch.get_rng_state())
+    assert target["boxes"].tolist() == [[15, 10, 35, 20]]
+    assert float(image[0, 0, 0]) > 0.8 and float(image[1, 0, 0]) < 0.2
+    assert torch.all(image[:, 10:20, 10:20] == 0.5)
+
+
+def test_loader_applies_blur_and_grayscale_only_to_train_and_preserves_labels(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.data.blur_prob = 1
+    ua_config.data.grayscale_prob = 1
+    bundle = build_dataloaders(ua_config)
+    image, target = bundle.train.dataset[0]
+    torch.testing.assert_close(image[0], image[1])
+    torch.testing.assert_close(image[1], image[2])
+    assert torch.all(image[:, 10:20, 10:20] == 0.5)
+    assert target["boxes"].tolist() == [[15, 10, 35, 20]]
+    assert target["labels"].tolist() == [1] and target["track_ids"].tolist() == [8]
+    for loader in (bundle.val, bundle.test):
+        original, raw_target = loader.dataset[0]
+        assert float(original[0, 0, 0]) > 0.8 and float(original[1, 0, 0]) < 0.2
+        assert raw_target["track_ids"].tolist() == [7, 8]
+
+
+def test_loader_can_disable_color_jitter_without_clearing_its_strength(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.data.color_jitter_prob = 0
+    ua_config.data.brightness = 0.5
+    image, _ = build_dataloaders(ua_config).train.dataset[0]
+    with Image.open(Path(ua_config.data.root) / "DETRAC-Images/DETRAC-Images/MVI_20011/img00001.jpg") as source:
+        expected = torch.tensor(source.getpixel((0, 0)), dtype=torch.float32) / 255
+    torch.testing.assert_close(image[:, 0, 0], expected)

@@ -16,6 +16,7 @@ from torch.utils.data import Dataset
 
 from src.config.model import DEFAULT_CLASS_NAMES
 from src.data.contracts import TargetDict
+from src.data.transform import Compose, ToTensor
 from src.data.ua_detrac.utils import _clip_xywh, _FrameAnnotation, _read_box, _read_frame
 
 
@@ -35,6 +36,7 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
         class_names: Sequence[str] = DEFAULT_CLASS_NAMES,
         stride: int = 1,
         mask_ignored: bool = False,
+        transforms: Compose | None = None,
     ) -> None:
         """Read XML labels for selected videos and frames; load images when requested."""
         if split not in {"train", "test"}:
@@ -48,6 +50,7 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
         self.split = split
         self.stride = stride
         self.mask_ignored = mask_ignored
+        self.transforms = transforms
         self.class_names = tuple(class_names)
         if not self.class_names or len(set(self.class_names)) != len(self.class_names):
             raise ValueError("class_names must contain unique, non-empty class names")
@@ -112,8 +115,7 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
 
         # Load an RGB image as [3, H, W] with values from 0 to 1.
         with Image.open(path) as source:
-            pixels = np.array(source.convert("RGB"), dtype=np.float32, copy=True)
-        image = torch.from_numpy(pixels).permute(2, 0, 1).contiguous() / 255.0
+            image = ToTensor()(source)
         height, width = int(image.shape[1]), int(image.shape[2])
 
         # Clip boxes to the image and track which boxes remain valid.
@@ -129,12 +131,6 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
             train_keep = ~mark_ignored_ground_truth(boxes, ignored, threshold=0.5)
             keep[keep.nonzero(as_tuple=True)[0]] = train_keep
             boxes = boxes[train_keep]
-
-            # Fill ignore regions with gray (0.5).
-            for left, top, right, bottom in ignored.tolist():
-                x0, y0 = int(np.floor(left)), int(np.floor(top))
-                x1, y1 = int(np.ceil(right)), int(np.ceil(bottom))
-                image[:, y0:y1, x0:x1] = 0.5
 
         # Keep labels and metadata for the remaining boxes.
         kept_indices = keep.nonzero(as_tuple=True)[0].tolist()
@@ -155,5 +151,15 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
             "occlusion_source": [sample.occlusion_source[idx] for idx in kept_indices],
         }
         target.update({key: torch.tensor(values)[keep] for key, values in sample.metadata.items()})
+
+        if self.transforms is not None:
+            image, target = self.transforms(image, target)
+
+        # Fill after color changes so ignore regions stay gray (0.5).
+        if self.mask_ignored:
+            for left, top, right, bottom in target["ignored_regions"].tolist():
+                x0, y0 = int(np.floor(left)), int(np.floor(top))
+                x1, y1 = int(np.ceil(right)), int(np.ceil(bottom))
+                image[:, y0:y1, x0:x1] = 0.5
 
         return image, target
