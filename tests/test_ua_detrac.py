@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from math import isfinite
 from pathlib import Path
 
@@ -433,3 +435,116 @@ def test_real_xml_batches_train_and_evaluate_through_shared_interfaces(ua_config
     metrics = evaluate_detector(trainer.model, trainer.val_loader, trainer.evaluator, device="cpu", verbose=False)
     assert metrics["num_images"] == 3
     assert 0 <= metrics["map"] <= 1
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_preview_draws_boxes_and_train_masking(tmp_path: Path, masked: bool) -> None:
+    from scripts.preview_ua_detrac import main
+
+    objects = _object(box='left="20" top="10" width="10" height="10"')
+    objects += _object(track_id=8, label="bus", box='left="50" top="30" width="10" height="10"')
+    _write_sequence(
+        tmp_path,
+        frames=_frame(1, objects),
+        ignored='<box left="20" top="10" width="5" height="10"/>',
+    )
+    output = tmp_path / "preview"
+    arguments = ["--root", str(tmp_path), "--output", str(output), "--count", "1"]
+    if masked:
+        arguments.append("--mask-ignored")
+
+    assert main(arguments) == 0
+    with Image.open(output / "MVI_20011_img00001.png") as preview:
+        assert preview.size == (80, 48)
+        assert preview.getpixel((50, 35)) == (0, 200, 255)  # Bus box.
+        assert preview.getpixel((20, 15)) == (255, 255, 0)  # Ignore border.
+        if masked:
+            assert preview.getpixel((22, 15)) == (128, 128, 128)
+            with Image.open(tmp_path / "DETRAC-Images/DETRAC-Images/MVI_20011/img00001.jpg") as source:
+                assert preview.getpixel((30, 15)) == source.getpixel((30, 15))
+        else:
+            assert preview.getpixel((30, 15)) == (0, 255, 0)  # Car kept without masking.
+
+
+def test_preview_selects_video_split_stride_and_limits_count(tmp_path: Path) -> None:
+    from scripts.preview_ua_detrac import main
+
+    _write_sequence(tmp_path, split="test", video="MVI_39031")
+    _write_sequence(
+        tmp_path,
+        split="test",
+        video="MVI_39032",
+        frames=_frame(1) + _frame(2) + _frame(11),
+    )
+    output = tmp_path / "preview"
+    arguments = [
+        "--root", str(tmp_path),
+        "--split", "test",
+        "--video", "MVI_39032",
+        "--stride", "10",
+        "--count", "10",
+        "--output", str(output),
+    ]
+
+    assert main(arguments) == 0
+    assert sorted(path.name for path in output.glob("*.png")) == [
+        "MVI_39032_img00001.png",
+        "MVI_39032_img00011.png",
+    ]
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--count", "0"],
+    ["--stride", "0"],
+    ["--split", "test", "--mask-ignored"],
+])
+def test_preview_rejects_invalid_options(tmp_path: Path, arguments: list[str]) -> None:
+    from scripts.preview_ua_detrac import main
+
+    with pytest.raises(SystemExit) as error:
+        main(["--root", str(tmp_path), *arguments])
+    assert error.value.code == 2
+
+
+def test_preview_reports_no_sampled_frames(tmp_path: Path) -> None:
+    from scripts.preview_ua_detrac import main
+
+    _write_sequence(tmp_path, frames="")
+    with pytest.raises(SystemExit) as error:
+        main(["--root", str(tmp_path)])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("objects", ["", _object()])
+def test_preview_handles_empty_frames_and_all_boxes_ignored(tmp_path: Path, objects: str) -> None:
+    from scripts.preview_ua_detrac import main
+
+    _write_sequence(
+        tmp_path,
+        frames=_frame(1, objects, density=int(bool(objects))),
+        ignored='<box left="0" top="0" width="80" height="48"/>',
+    )
+    output = tmp_path / "preview"
+    assert main(["--root", str(tmp_path), "--output", str(output), "--mask-ignored"]) == 0
+    with Image.open(output / "MVI_20011_img00001.png") as preview:
+        assert preview.getpixel((40, 24)) == (128, 128, 128)
+
+
+def test_preview_runs_as_a_command_line_module(tmp_path: Path) -> None:
+    _write_sequence(tmp_path)
+    output = tmp_path / "cli_preview"
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "scripts.preview_ua_detrac",
+            "--root", str(tmp_path),
+            "--video", "MVI_20011",
+            "--count", "1",
+            "--output", str(output),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(list(output.glob("*.png"))) == 1
