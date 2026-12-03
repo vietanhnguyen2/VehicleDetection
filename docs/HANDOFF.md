@@ -7,12 +7,11 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** Hoàn tất khung code đa mô hình (`src/`, `configs/experiments/`, `tests/`, `CONTRIBUTING.md`) trên nhánh `feat/multi-model-framework` (tách từ `dev`).
-- **Registry dữ liệu:** gọi qua `build_dataloaders(config)`; hiện chỉ đăng ký `dummy`, UA-DETRAC sẽ được đăng ký khi có bộ nạp thật.
+- **Giai đoạn hiện tại:** Khung đa mô hình đã được merge vào `dev` qua PR #1. Người dùng đã duyệt toàn bộ phần 1–3 của bộ đọc UA-DETRAC trên nhánh `feat/ua-detrac-dataloader`; code được chia thành các commit theo chức năng. Chờ người dùng chạy dữ liệu thật trên Kaggle/server.
+- **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **Việc tiếp theo:**
-  1. Review & merge PR `feat/multi-model-framework` vào `dev`.
-  2. Tách nhánh `feat/ua-detrac-dataloader` từ `dev` để cài `UADetracDataset` theo [Quyết định dữ liệu v1](dataset.md#quyết-định-dữ-liệu-v1-2026-11-23) & `configs/ua_detrac_split.json`, đăng ký vào `DATASET_REGISTRY["ua_detrac"]`, kiểm chứng overlay rồi chạy baseline 4 kiến trúc trên GPU lab2.
+  1. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
 - **Đã được người dùng duyệt:** push nhánh `feat/multi-model-framework` và mở PR vào `dev` (2026-12-03).
 - **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
@@ -51,6 +50,10 @@ data/raw/UA-DETRAC/                         (~9.9 GB, không commit)
 Lưu ý: thư mục ảnh chứa cả video train lẫn test; dùng tên file XML để biết video
 thuộc tập nào.
 
+Cấu trúc trên ghi lại bản tải ban đầu. Bộ đọc hiện tại dùng cấu trúc Kaggle lồng
+tên folder hai lần như `DATASET_STRUCTURE_VI.md`; xem `docs/ua_detrac_usage.md`
+để truyền đúng folder tổng.
+
 Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 - `<sequence name>` → `<sequence_attribute camera_state sence_weather>` (chú ý: `sence` là lỗi chính tả gốc).
@@ -76,6 +79,41 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-03 (UA-DETRAC — duyệt và chia commit)
+- Người dùng duyệt phần data UA-DETRAC và yêu cầu commit thành các phần nhỏ theo chức năng: Dataset, DataLoader/registry, preview và tài liệu.
+- Các commit code kèm test tương ứng; bản stage được kiểm tra độc lập trước khi commit.
+- Dữ liệu thật vẫn do người dùng kiểm chứng trên Kaggle/server; không coi kiểm tra JPEG/XML mẫu ở local là kết quả chạy dữ liệu thật.
+
+### 2026-12-03 (UA-DETRAC — phần 3)
+- Thêm `scripts/preview_ua_detrac.py`: nhận folder tổng, chọn XML train/test, video, stride và số ảnh; xuất PNG với box, tên lớp, ID xe và viền vàng vùng ignore.
+- `--mask-ignored` dùng chính Dataset để xem ảnh/box sau xử lý train; không thêm logic đọc XML hoặc masking riêng.
+- Thêm `docs/ua_detrac_usage.md` và liên kết README: cấu trúc root, YAML data/loader, đọc một batch, preview và gọi từ notebook Kaggle.
+- Kiểm tra local: 10 test preview pass, toàn bộ 73 test pass; `ruff check src tests scripts/preview_ua_detrac.py`, CLI `--help` và kiểm tra whitespace pass.
+- Người dùng xác nhận dữ liệu thật ở Kaggle/server và sẽ tự chạy. Agent chỉ code và kiểm tra kỹ bằng JPEG/XML mẫu tại local; chưa xác nhận kết quả trên dữ liệu thật/GPU.
+
+### 2026-12-03 (UA-DETRAC — refactor để review)
+- Theo yêu cầu người dùng, tách `src/data/ua_detrac.py` thành package `src/data/ua_detrac/`.
+- `dataset.py` chứa `UADetracDataset`; `dataloader.py` chứa split và builder; `utils.py` chứa đọc XML, cấu trúc annotation, xử lý box và metadata che khuất.
+- `__init__.py` export hai điểm gọi cũ, giữ cách import qua `src.data.ua_detrac` cho registry và các test.
+- Thêm docstring, comment theo bước xử lý và khoảng cách giữa các nhóm lệnh; giữ quy tắc dữ liệu hiện tại. Phần 3 vẫn chờ duyệt phần 2.
+- Kiểm tra sau refactor: toàn bộ 63 test pass, `ruff check src tests` và kiểm tra whitespace pass. Test dùng dữ liệu mẫu; chưa kiểm chứng dataset thật/GPU/multiple workers.
+
+### 2026-12-03 (UA-DETRAC — phần 2)
+- Thêm stride theo số frame gốc (offset 1) và tùy chọn masking vào `UADetracDataset`.
+- Khi bật `data.mask_ignored_on_train`, train tô vùng ignore bằng xám 0.5 và bỏ GT ≥ 50% diện tích trong hợp vùng ignore; lọc đồng bộ nhãn và metadata. Val/test giữ ảnh và nhãn gốc.
+- Thêm `build_ua_detrac_loaders(config)`, đăng ký `ua_detrac` và export trong `src.data`.
+- Chia train/val theo trọn nhóm cảnh trong split JSON, test theo XML test chính thức; kiểm tra mapping lớp, độ đầy đủ của split và video trùng giữa các tập. Stride/batch/worker lấy từ config thí nghiệm.
+- Dùng `detection_collate`, hỗ trợ `ResumableBatchSampler`, seed riêng cho DataLoader và giữ batch cuối của val/test.
+- Kiểm tra bằng JPEG/XML mẫu, gồm một bước train/evaluate qua giao diện chung. Chưa chạy dataset thật trên Linux/GPU; script overlay thuộc phần 3.
+
+### 2026-12-03 (UA-DETRAC — phần 1)
+- Thêm `UADetracDataset` theo tài liệu người dùng cung cấp `DATASET_STRUCTURE_VI.md`; giữ nguyên tài liệu này.
+- Người dùng yêu cầu chỉ nhận đường dẫn folder tổng và dùng đúng cấu trúc Kaggle lồng tên hai lần; bỏ hàm dò layout và hỗ trợ layout phẳng. Chỉ lập chỉ mục frame có XML, sắp theo số frame gốc.
+- Ảnh được giải mã khi lấy mẫu, trả RGB float32 `[0, 1]`; box được clip theo kích thước ảnh thật và giữ bản XYWH gốc cho các target còn hợp lệ.
+- Giữ ID track, metadata motion/truncation, vùng ignore, vùng occlusion gốc và tính tỷ lệ che theo D5 hiện có. Không suy ra đơn vị speed, orientation hoặc FPS.
+- Chưa áp dụng split validation/stride, masking train, dựng DataLoader hoặc đăng ký dataset; các bước này thuộc phần 2.
+- Test dùng JPEG/XML mẫu tại máy Windows; chưa chạy trên toàn bộ dataset Kaggle trong đường dẫn Linux của tài liệu.
 
 ### 2026-12-03 (review khung code và định hướng model)
 - Người dùng duyệt khung code và yêu cầu mở PR `feat/multi-model-framework -> dev`.

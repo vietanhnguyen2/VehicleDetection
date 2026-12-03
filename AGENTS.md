@@ -88,7 +88,7 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-12-02. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-03. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
@@ -101,8 +101,18 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   `models` registry & adapters cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
   `evaluation` hỗ trợ D4/D5/D6 & speed benchmarker, `inference`, `cli`) cùng `CONTRIBUTING.md`,
   `configs/experiments/*.yaml`, `docs/architecture_and_plan.md` và bộ test `tests/`.
-- Chưa kết nối dataloader UA-DETRAC thực (registry hiện chỉ đăng ký `dummy`; UA-DETRAC sẽ được đăng ký khi có bộ nạp thật),
-  chưa chạy train/benchmark chính thức trên GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
+- Trên nhánh `feat/ua-detrac-dataloader`, phần 1–2 đã thêm package `src/data/ua_detrac/`
+  (tách `dataset.py`, `dataloader.py`, `utils.py` để dễ review):
+  `UADetracDataset` nhận đường dẫn folder tổng và đọc đúng cấu trúc lồng trong `DATASET_STRUCTURE_VI.md`,
+  trả mẫu theo contracts và giữ metadata gốc. `build_ua_detrac_loaders` đã được đăng ký với tên `ua_detrac`.
+  Train/val tách trọn nhóm cảnh theo `configs/ua_detrac_split.json`; stride lấy từ config thí nghiệm.
+  Train áp dụng D7 khi bật `data.mask_ignored_on_train` (tô xám 0.5, bỏ GT ≥ 50% trong hợp vùng ignore);
+  val/test giữ nguyên ảnh và GT để evaluator áp dụng D6.
+  Phần 3 đã có `scripts/preview_ua_detrac.py` để vẽ box/ignore và xem masking train;
+  hướng dẫn cấu hình, chạy server và notebook Kaggle ở `docs/ua_detrac_usage.md`.
+  Theo yêu cầu người dùng, agent kiểm tra bằng dữ liệu mẫu ở local; người dùng tự chạy dataset thật trên Kaggle/server.
+  Người dùng đã duyệt toàn bộ phần data UA-DETRAC và yêu cầu chia commit theo chức năng (2026-12-03).
+- Chưa chạy train/benchmark chính thức trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
   Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
