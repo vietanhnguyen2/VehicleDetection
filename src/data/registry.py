@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 
 from src.config.experiment import ExperimentConfig
 from src.data.dummy import build_dummy_loaders
+from src.data.ua_detrac import build_ua_detrac_loaders
 
 DatasetBuilder = Callable[[ExperimentConfig], tuple[DataLoader, DataLoader, DataLoader | None]]
 
@@ -61,6 +62,7 @@ class DatasetRegistry:
 
 DATASET_REGISTRY = DatasetRegistry()
 DATASET_REGISTRY.register("dummy")(build_dummy_loaders)
+DATASET_REGISTRY.register("ua_detrac")(build_ua_detrac_loaders)
 
 
 def build_dataloaders(config: ExperimentConfig) -> DataLoaderBundle:

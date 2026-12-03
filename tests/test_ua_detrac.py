@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from math import isfinite
 from pathlib import Path
 
 import pytest
@@ -282,3 +284,152 @@ def test_training_can_return_empty_targets_after_ignore_filter(tmp_path: Path) -
     assert target["track_ids"].shape == target["occlusion_ratio"].shape == (0,)
     assert target["occlusions"] == target["occlusion_source"] == []
     assert torch.all(image == 0.5)
+
+
+@pytest.fixture
+def ua_config(tmp_path: Path):
+    from src.config import ExperimentConfig
+
+    objects = (
+        _object(box='left="10" top="10" width="20" height="10"')
+        + _object(track_id=8, label="bus", box='left="15" top="10" width="20" height="10"')
+    )
+    frames = "".join(_frame(number, objects, density=2) for number in (11, 2, 1))
+    for video in ("MVI_20011", "MVI_20012", "MVI_39781", "MVI_39031"):
+        _write_sequence(
+            tmp_path,
+            video=video,
+            split="test" if video == "MVI_39031" else "train",
+            frames=frames,
+            ignored='<box left="10" top="10" width="10" height="10"/>',
+        )
+    split_file = tmp_path / "split.json"
+    split_file.write_text(
+        json.dumps({
+            "scene_groups": {"G01": ["MVI_20011", "MVI_20012"], "G02": ["MVI_39781"]},
+            "val_groups": ["G02"],
+            "classes": ["car", "bus", "van", "others"],
+        }),
+        encoding="utf-8",
+    )
+    return ExperimentConfig.from_dict({
+        "device": "cpu",
+        "output_dir": str(tmp_path / "run"),
+        "model": {"architecture": "dummy", "pretrained": False},
+        "data": {
+            "dataset": "ua_detrac", "root": str(tmp_path), "split_config": str(split_file),
+            "train_stride": 10, "val_stride": 1, "test_stride": 1,
+        },
+        "loader": {"train_batch_size": 2, "eval_batch_size": 2, "shuffle_train": False},
+        "training": {"amp_enabled": False},
+        "evaluation": {"backend": "simple"},
+    })
+
+
+def test_registry_builds_scene_disjoint_loaders_with_configured_sampling(ua_config) -> None:
+    from src.data import ResumableBatchSampler, build_dataloaders
+
+    bundle = build_dataloaders(ua_config)
+    assert set(bundle.train.dataset.video_ids) == {"MVI_20011", "MVI_20012"}
+    assert bundle.val.dataset.video_ids == ("MVI_39781",)
+    assert bundle.test.dataset.video_ids == ("MVI_39031",)
+    assert len(bundle.train.dataset) == 4
+    assert len(bundle.val.dataset) == len(bundle.test.dataset) == 3
+    assert isinstance(bundle.train.batch_sampler, ResumableBatchSampler)
+
+    train_images, train_targets = next(iter(bundle.train))
+    assert len(train_images) == 2
+    assert [target["frame_num"] for target in train_targets] == [1, 11]
+    assert train_targets[0]["labels"].tolist() == [1]
+    assert torch.all(train_images[0][:, 10:20, 10:20] == 0.5)
+    validate_targets(train_targets, num_classes=4)
+    for loader in (bundle.val, bundle.test):
+        batches = list(loader)
+        assert [len(images) for images, _ in batches] == [2, 1]  # No dropped evaluation frames.
+        image, target = batches[0][0][0], batches[0][1][0]
+        assert float(image[0, 12, 12]) > 0.8
+        assert target["labels"].tolist() == [0, 1]
+        assert [target["frame_num"] for _, targets in batches for target in targets] == [1, 2, 11]
+
+
+def test_loader_honors_disabled_training_mask(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.data.mask_ignored_on_train = False
+    images, targets = next(iter(build_dataloaders(ua_config).train))
+    assert float(images[0][0, 12, 12]) > 0.8
+    assert targets[0]["labels"].tolist() == [0, 1]
+
+
+def test_nonresumable_training_shuffle_is_seeded(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.loader.resumable = False
+    ua_config.loader.shuffle_train = True
+    first = build_dataloaders(ua_config).train
+    second = build_dataloaders(ua_config).train
+    order = [(target["video_id"], target["frame_num"]) for _, targets in first for target in targets]
+    again = [(target["video_id"], target["frame_num"]) for _, targets in second for target in targets]
+    assert order == again
+    assert set(order) == {(video, number) for video in ("MVI_20011", "MVI_20012") for number in (1, 11)}
+
+
+def test_ua_loader_resumes_from_the_last_completed_batch(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    loader = build_dataloaders(ua_config).train
+    iterator = iter(loader)
+    next(iterator)
+    loader.batch_sampler.mark_batch_complete()
+    state = loader.batch_sampler.state_dict()
+    _, expected = next(iterator)
+
+    restored = build_dataloaders(ua_config).train
+    restored.batch_sampler.load_state_dict(state)
+    _, actual = next(iter(restored))
+    assert [(target["video_id"], target["frame_num"]) for target in actual] == [
+        (target["video_id"], target["frame_num"]) for target in expected
+    ]
+
+
+@pytest.mark.parametrize("problem", ["duplicate_scene", "unknown_val", "unlisted_train", "class_order", "test_leak"])
+def test_split_manifest_rejects_inconsistent_data(ua_config, problem: str) -> None:
+    from src.data import build_dataloaders
+
+    path = Path(ua_config.data.split_config)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if problem == "duplicate_scene":
+        manifest["scene_groups"]["G02"].append("MVI_20011")
+    elif problem == "unknown_val":
+        manifest["val_groups"] = ["G_missing"]
+    elif problem == "unlisted_train":
+        _write_sequence(Path(ua_config.data.root), video="MVI_20032")
+    elif problem == "class_order":
+        manifest["classes"] = ["bus", "car", "van", "others"]
+    else:
+        _write_sequence(Path(ua_config.data.root), video="MVI_20011", split="test")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError):
+        build_dataloaders(ua_config)
+
+
+def test_rejects_training_loader_that_would_drop_all_batches(ua_config) -> None:
+    from src.data import build_dataloaders
+
+    ua_config.loader.drop_last_train = True
+    ua_config.loader.train_batch_size = 8
+    with pytest.raises(ValueError, match="training batches"):
+        build_dataloaders(ua_config)
+
+
+def test_real_xml_batches_train_and_evaluate_through_shared_interfaces(ua_config) -> None:
+    from src.evaluation import evaluate_detector
+    from src.training import build_training
+
+    trainer = build_training(ua_config)
+    losses = trainer.train_one_step()
+    assert trainer.global_step == 1
+    assert losses is not None and isfinite(losses["total"])
+    metrics = evaluate_detector(trainer.model, trainer.val_loader, trainer.evaluator, device="cpu", verbose=False)
+    assert metrics["num_images"] == 3
+    assert 0 <= metrics["map"] <= 1

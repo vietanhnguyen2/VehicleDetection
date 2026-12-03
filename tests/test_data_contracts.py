@@ -80,11 +80,11 @@ def test_dummy_dataset_and_registry() -> None:
     assert "ignored_regions" in targets[0]
     assert "occlusion_ratio" in targets[0]
 
-    assert DATASET_REGISTRY.names() == ("dummy",)
+    assert "dummy" in DATASET_REGISTRY.names()
     cfg = ExperimentConfig()
     bundle = build_dataloaders(cfg)
     assert len(bundle.train.dataset) == cfg.data.num_train_samples
 
     cfg_detrac = ExperimentConfig.from_dict({"data": {"dataset": "ua_detrac"}})
-    with pytest.raises(KeyError, match="Unknown dataset 'ua_detrac'"):
+    with pytest.raises(ValueError, match="data.root"):
         build_dataloaders(cfg_detrac)
