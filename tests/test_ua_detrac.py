@@ -1,0 +1,284 @@
+"""Read real UA-DETRAC XML/JPEG fixtures through the public dataset interface."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import torch
+from PIL import Image
+
+from src.data import validate_images, validate_targets
+
+
+def _write_sequence(
+    root: Path,
+    *,
+    split: str = "train",
+    video: str = "MVI_20011",
+    frames: str | None = None,
+    ignored: str = "",
+) -> Path:
+    """Create actual XML/JPEG files in the documented Kaggle directory layout."""
+    image_dir = root / "DETRAC-Images" / "DETRAC-Images" / video
+    xml_folder = f"DETRAC-{split.title()}-Annotations-XML"
+    xml_dir = root / xml_folder / xml_folder
+    image_dir.mkdir(parents=True, exist_ok=True)
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    for number in (1, 2, 11):
+        Image.new("RGB", (80, 48), (240, 20, 10)).save(image_dir / f"img{number:05d}.jpg")
+    if frames is None:
+        frames = _frame(11) + _frame(1)
+    xml_path = xml_dir / f"{video}.xml"
+    xml_path.write_text(
+        f'<sequence name="{video}">'
+        '<sequence_attribute camera_state="unstable" sence_weather="sunny"/>'
+        f"<ignored_region>{ignored}</ignored_region>{frames}</sequence>",
+        encoding="utf-8",
+    )
+    return xml_path
+
+
+def _object(
+    *,
+    track_id: int = 7,
+    label: str = "car",
+    box: str = 'left="2.5" top="3.25" width="20" height="10"',
+    occlusions: str = "",
+    truncation: str = "0.1",
+) -> str:
+    return (
+        f'<target id="{track_id}"><box {box}/>'
+        f'<attribute vehicle_type="{label}" orientation="18.488" speed="6.859" '
+        f'trajectory_length="5" truncation_ratio="{truncation}"/>'
+        f"<occlusion>{occlusions}</occlusion></target>"
+    )
+
+
+def _frame(number: int, objects: str | None = None, *, density: int = 1) -> str:
+    objects = _object() if objects is None else objects
+    return f'<frame num="{number}" density="{density}"><target_list>{objects}</target_list></frame>'
+
+
+def test_reads_xml_frames_as_canonical_rgb_samples(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path)
+    dataset = UADetracDataset(tmp_path)
+
+    # XML order is 11, 1; JPEG 2 exists without XML and must not become a negative example.
+    assert len(dataset) == 2
+    image, target = dataset[0]
+    _, later_target = dataset[1]
+    validate_images([image])
+    validate_targets([target], num_classes=4)
+    assert image.shape == (3, 48, 80)
+    assert image.dtype == torch.float32
+    assert 0 <= image.min() <= image.max() <= 1
+    assert float(image[0].mean()) > float(image[2].mean())  # RGB, not BGR
+    assert target["boxes"].tolist() == [[2.5, 3.25, 22.5, 13.25]]
+    assert target["labels"].tolist() == [0]
+    assert target["original_size"] == (48, 80)
+    assert target["video_id"] == "MVI_20011"
+    assert target["frame_num"] == 1
+    assert later_target["frame_num"] == 11
+    assert target["image_id"] != later_target["image_id"]
+
+
+def test_selects_xml_split_and_requested_videos(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, video="MVI_20011")
+    _write_sequence(tmp_path, video="MVI_20012")
+    _write_sequence(tmp_path, split="test", video="MVI_39031")
+    train = UADetracDataset(tmp_path, video_ids=["MVI_20012"])
+    test = UADetracDataset(tmp_path, split="test")
+
+    assert len(train) == 2
+    assert train[0][1]["video_id"] == "MVI_20012"
+    assert test[0][1]["video_id"] == "MVI_39031"
+
+
+def test_clips_boxes_and_keeps_original_metadata_aligned(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    objects = (
+        _object(box='left="-2" top="4" width="10" height="12"', truncation="0.8")
+        + _object(track_id=8, label="bus", box='left="70" top="40" width="20" height="20"')
+        + _object(track_id=9, label="van", box='left="100" top="4" width="10" height="10"')
+    )
+    _write_sequence(
+        tmp_path,
+        frames=_frame(1, objects, density=3),
+        ignored='<box left="70" top="0" width="15" height="10"/>',
+    )
+    dataset = UADetracDataset(tmp_path, class_names=("van", "car", "bus", "others"))
+    image, target = dataset[0]
+
+    assert target["boxes"].tolist() == [[0, 4, 8, 16], [70, 40, 80, 48]]
+    assert target["boxes_xywh_original"].tolist() == [[-2, 4, 10, 12], [70, 40, 20, 20]]
+    assert target["labels"].tolist() == [1, 2]
+    assert target["track_ids"].tolist() == [7, 8]
+    assert target["truncation_ratio"].tolist() == pytest.approx([0.8, 0.1])
+    assert target["speed"].tolist() == pytest.approx([6.859, 6.859])
+    assert target["orientation"].tolist() == pytest.approx([18.488, 18.488])
+    assert target["trajectory_length"].tolist() == [5, 5]
+    assert target["density"] == 3  # Original XML count, before clipping removes a box.
+    assert target["sequence_attributes"] == {"camera_state": "unstable", "sence_weather": "sunny"}
+    assert target["ignored_regions"].tolist() == [[70, 0, 80, 10]]
+    assert target["ignored_regions_xywh_original"].tolist() == [[70, 0, 15, 10]]
+    assert len(target["occlusion_ratio"]) == len(target["occlusions"]) == 2
+    assert float(image[0, 2, 75]) > 0.8  # Dataset keeps original pixels; masking belongs to unit 2.
+    validate_targets([target], num_classes=4)
+
+    target["boxes"].zero_()
+    target["sequence_attributes"]["sence_weather"] = "changed"
+    assert dataset[0][1]["boxes"][0].tolist() == [0, 4, 8, 16]
+    assert dataset[0][1]["sequence_attributes"]["sence_weather"] == "sunny"
+
+
+def _region(left: int, width: int, status: int) -> str:
+    return (
+        f'<region_overlap left="{left}" top="10" width="{width}" height="10" '
+        f'occlusion_id="12" occlusion_status="{status}"/>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("overlaps", "ratio", "source"),
+    [
+        ("", 0.0, "none"),
+        (_region(10, 10, 0) + _region(15, 5, 0), 0.5, "vehicle"),
+        (_region(10, 10, -1), 0.5, "background"),
+        (_region(10, 20, 1), 0.0, "none"),
+        (_region(10, 10, 0) + _region(15, 10, -1), 0.75, "both"),
+    ],
+)
+def test_occlusion_uses_union_of_status_zero_and_minus_one(
+    tmp_path: Path, overlaps: str, ratio: float, source: str
+) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    obj = _object(box='left="10" top="10" width="20" height="10"', occlusions=overlaps)
+    _write_sequence(tmp_path, frames=_frame(1, obj))
+    _, target = UADetracDataset(tmp_path)[0]
+
+    assert float(target["occlusion_ratio"][0]) == pytest.approx(ratio)
+    assert target["occlusion_source"] == [source]
+    if overlaps:
+        raw = target["occlusions"][0][0]
+        assert raw["bbox_xywh"] == [10, 10, 10 if source != "none" else 20, 10]
+        assert raw["occlusion_id"] == 12
+        assert raw["occlusion_status"] in {-1, 0, 1}
+
+
+def test_empty_xml_frame_produces_valid_empty_targets(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1, "", density=0))
+    _, target = UADetracDataset(tmp_path)[0]
+
+    validate_targets([target], num_classes=4)
+    assert target["boxes"].shape == (0, 4)
+    assert target["boxes_xywh_original"].shape == (0, 4)
+    assert target["labels"].shape == target["track_ids"].shape == (0,)
+    assert target["ignored_regions"].shape == (0, 4)
+    assert target["occlusion_ratio"].shape == (0,)
+    assert target["occlusion_source"] == target["occlusions"] == []
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        'left="nan" top="0" width="10" height="10"',
+        'left="0" top="0" width="0" height="10"',
+        'left="0" top="0" width="10" height="-1"',
+    ],
+)
+def test_rejects_invalid_source_box_geometry(tmp_path: Path, box: str) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1, _object(box=box)))
+    with pytest.raises(ValueError, match="box"):
+        UADetracDataset(tmp_path)
+
+
+@pytest.mark.parametrize("video_ids", [["MVI_missing"], ["MVI_20011", "MVI_20011"], []])
+def test_rejects_missing_duplicate_or_empty_video_selection(tmp_path: Path, video_ids: list[str]) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path)
+    with pytest.raises(ValueError, match="video"):
+        UADetracDataset(tmp_path, video_ids=video_ids)
+
+
+def test_rejects_unknown_vehicle_type_with_xml_context(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1, _object(label="truck")))
+    with pytest.raises(ValueError, match="MVI_20011.*truck"):
+        UADetracDataset(tmp_path)
+
+
+def test_rejects_sequence_name_that_does_not_match_xml_filename(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    path = _write_sequence(tmp_path)
+    path.write_text(path.read_text(encoding="utf-8").replace('name="MVI_20011"', 'name="MVI_wrong"'))
+    with pytest.raises(ValueError, match="sequence"):
+        UADetracDataset(tmp_path)
+
+
+def test_rejects_duplicate_frame_numbers(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1) + _frame(1))
+    with pytest.raises(ValueError, match="frame"):
+        UADetracDataset(tmp_path)
+
+
+@pytest.mark.parametrize(("stride", "frame_numbers"), [(1, [1, 2, 11]), (10, [1, 11]), (3, [1])])
+def test_stride_samples_original_frame_numbers(tmp_path: Path, stride: int, frame_numbers: list[int]) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(11) + _frame(2) + _frame(1))
+    dataset = UADetracDataset(tmp_path, stride=stride)
+    assert [dataset[idx][1]["frame_num"] for idx in range(len(dataset))] == frame_numbers
+
+
+def test_training_masks_ignore_union_and_filters_all_target_fields(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    objects = (
+        _object(box='left="10" top="10" width="20" height="10"')
+        + _object(track_id=8, label="bus", box='left="15" top="10" width="20" height="10"')
+    )
+    ignored = '<box left="10" top="10" width="10" height="10"/>' * 2
+    _write_sequence(tmp_path, frames=_frame(1, objects, density=2), ignored=ignored)
+
+    image, target = UADetracDataset(tmp_path, mask_ignored=True)[0]
+    assert torch.all(image[:, 10:20, 10:20] == 0.5)
+    assert float(image[0, 0, 0]) > 0.8
+    # Exactly 50% coverage drops the first target; duplicate ignore regions must not double-count.
+    assert target["boxes"].tolist() == [[15, 10, 35, 20]]
+    assert target["labels"].tolist() == [1]
+    assert target["track_ids"].tolist() == [8]
+    assert target["boxes_xywh_original"].tolist() == [[15, 10, 20, 10]]
+    assert target["occlusion_source"] == ["none"]
+    assert len(target["occlusions"]) == len(target["truncation_ratio"]) == 1
+
+    original, raw_target = UADetracDataset(tmp_path)[0]
+    assert float(original[0, 12, 12]) > 0.8
+    assert raw_target["track_ids"].tolist() == [7, 8]
+
+
+def test_training_can_return_empty_targets_after_ignore_filter(tmp_path: Path) -> None:
+    from src.data.ua_detrac import UADetracDataset
+
+    _write_sequence(tmp_path, frames=_frame(1), ignored='<box left="0" top="0" width="80" height="48"/>')
+    image, target = UADetracDataset(tmp_path, mask_ignored=True)[0]
+    validate_targets([target], num_classes=4)
+    assert target["boxes"].shape == (0, 4)
+    assert target["track_ids"].shape == target["occlusion_ratio"].shape == (0,)
+    assert target["occlusions"] == target["occlusion_source"] == []
+    assert torch.all(image == 0.5)
