@@ -1,7 +1,8 @@
-# Data, checkpoints, outputs: kept locally, never committed
-data/
-runs/
-outputs/
+# Data, checkpoints, outputs at repo root: kept locally, never committed
+/data/
+/runs/
+/outputs/
+/checkpoints/
 *.pt
 *.pth
 *.onnx
@@ -10,5 +11,24 @@ outputs/
 # Python
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tooling & test caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.test_tmp/
+
+# Environment & notebooks
+.env
 .ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

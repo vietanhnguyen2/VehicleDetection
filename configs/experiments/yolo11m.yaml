@@ -1,0 +1,91 @@
+# Baseline 4: Real-time one-stage CNN detector (Ultralytics YOLO11m / YOLOv8m).
+# Swap `model.variant` (e.g. "yolo11s.pt", "yolo11m.pt", "yolov8m.pt") via config or CLI override.
+experiment_id: exp04_yolo11m
+run_name: yolo11m_baseline
+seed: 42
+device: auto
+output_dir: outputs/exp04_yolo11m
+tags:
+  - baseline
+  - one-stage
+  - real-time
+  - yolo
+
+model:
+  architecture: yolo
+  variant: yolo11m.pt
+  num_classes: 4
+  class_names: [car, bus, van, others]
+  pretrained: true
+  pretrained_backbone: true
+  input_size: [540, 960]
+  min_size: 640
+  max_size: 960
+  score_thresh: 0.05
+  nms_thresh: 0.6
+  detections_per_img: 100
+  extra:
+    imgsz: 960
+
+data:
+  dataset: ua_detrac
+  root: data/raw/UA-DETRAC
+  split_config: configs/ua_detrac_split.json
+  train_stride: 10
+  val_stride: 10
+  test_stride: 1
+  mask_ignored_on_train: true
+
+loader:
+  train_batch_size: 8
+  eval_batch_size: 8
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 15000
+  amp_enabled: true
+  validation_interval: 1500
+  optimizer:
+    name: adamw
+    lr: 0.001
+    weight_decay: 0.0005
+    grad_clip_norm: 10.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.6
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 1500
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: true
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [540, 960]
+  include_postprocess: true
