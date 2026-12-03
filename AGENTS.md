@@ -112,6 +112,13 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   hướng dẫn cấu hình, chạy server và notebook Kaggle ở `docs/ua_detrac_usage.md`.
   Theo yêu cầu người dùng, agent kiểm tra bằng dữ liệu mẫu ở local; người dùng tự chạy dataset thật trên Kaggle/server.
   Người dùng đã duyệt toàn bộ phần data UA-DETRAC và yêu cầu chia commit theo chức năng (2026-12-03).
+- Transform dùng chung nằm trong **một file `src/data/transform.py`**, theo yêu cầu người dùng:
+  `Compose`, `ToTensor`, `Normalize`, `RandomHorizontalFlip`, `ColorJitter`, `GaussianBlur`, `RandomGrayscale`.
+  Dataset/inference dùng chung `ToTensor`; augment chỉ bật cho train qua config và mặc định tắt.
+  Dataset trả RGB `[0, 1]`; DETR/Torchvision gọi Normalize dùng chung ở đầu vào model để tránh normalize hai lần.
+  Masking ignore chạy sau augment màu để giữ xám 0.5; raw XML metadata giữ nguyên.
+  `data.augment_enabled` tắt/bật toàn bộ augment; từng phương pháp có xác suất riêng (`0` là tắt).
+  Theo yêu cầu người dùng, không thêm random resize, Gaussian noise hoặc crop.
 - Chưa chạy train/benchmark chính thức trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.

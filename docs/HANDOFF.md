@@ -9,10 +9,12 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 - **Giai đoạn hiện tại:** Khung đa mô hình đã được merge vào `dev` qua PR #1. Người dùng đã duyệt toàn bộ phần 1–3 của bộ đọc UA-DETRAC trên nhánh `feat/ua-detrac-dataloader`; code được chia thành các commit theo chức năng. Chờ người dùng chạy dữ liệu thật trên Kaggle/server.
 - **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, augment và normalize. Augment train có công tắc chung và xác suất từng phép; Dataset vẫn trả `[0, 1]` và model gọi Normalize dùng chung. Người dùng đã yêu cầu commit/push và mở PR vào `dev`.
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **Việc tiếp theo:**
-  1. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
-- **Đã được người dùng duyệt:** push nhánh `feat/multi-model-framework` và mở PR vào `dev` (2026-12-03).
+  1. Review PR phần data/transform vào `dev` trước khi merge.
+  2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
+- **Đã được người dùng duyệt:** commit/push nhánh `feat/ua-detrac-dataloader` và mở PR vào `dev`, mô tả tiếng Anh đầy đủ phần data/transform (2026-12-03); khung `feat/multi-model-framework` đã merge qua PR #1.
 - **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
 ## Quyết định đã chốt
@@ -79,6 +81,28 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-03 (commit và PR data/transform)
+- Người dùng yêu cầu commit phần transform/augment còn lại, push nhánh `feat/ua-detrac-dataloader` và tạo PR vào `dev` với mô tả tiếng Anh bao quát toàn bộ thay đổi so với `dev`.
+- Chia phần mới thành commit augment, tái sử dụng preprocessing ở model/inference và tài liệu. Bốn commit Dataset, DataLoader, preview và tài liệu trước đó được giữ nguyên.
+- Kiểm tra trước khi xuất bản: 113 test pass; Ruff và whitespace pass. PR description tiếng Anh bao quát Dataset/XML, DataLoader/split, masking, transform/augment, normalization, preview, tài liệu và giới hạn kiểm chứng.
+- Giới hạn kiểm chứng giữ nguyên: test JPEG/XML mẫu và model chạy offline tại local; người dùng tự chạy dữ liệu thật/GPU trên Kaggle/server.
+
+### 2026-12-03 (bổ sung augment và công tắc — chờ review)
+- Người dùng cho phép thực hiện toàn bộ phần mở rộng, chỉ giữ GaussianBlur và RandomGrayscale; bỏ đề xuất random resize, Gaussian noise và crop.
+- Thêm hai phép mới trong cùng `src/data/transform.py`; ColorJitter có xác suất riêng. `augment_enabled` tắt toàn bộ augment, từng xác suất bằng 0 tắt riêng phép đó.
+- Blur/grayscale/color chỉ đổi pixel, giữ nguyên target. Horizontal flip tiếp tục cập nhật box và ignore cùng ảnh; nhãn lớp và ID xe giữ nguyên.
+- Pipeline chỉ gắn vào train. Masking ignore vẫn chạy sau augment, giữ giá trị 0.5; grayscale trả ảnh 3 kênh có thể chỉnh sửa để bước masking hoạt động.
+- Cập nhật hướng dẫn YAML cho xác suất, mức làm mờ và công tắc chung. Thay đổi chưa commit.
+- Kiểm tra: toàn bộ 113 test pass; Ruff và whitespace pass. Test bao gồm công tắc chung/từng phép, giữ nguyên nhãn, train-only và grayscale kết hợp masking ignore. Chưa chạy dữ liệu thật/GPU.
+
+### 2026-12-03 (transform dùng chung — chờ review)
+- Người dùng yêu cầu gom `Compose`, `ToTensor`, `Normalize` và augment vào một file `src/data/transform.py`, thay cho folder nhiều file.
+- Dataset và inference tái sử dụng `ToTensor`; DETR bỏ phép normalize riêng, Torchvision thay callback normalize bằng lớp dùng chung và giữ resize/padding hiện tại.
+- UA-DETRAC nhận chuỗi augment tùy chọn; loader chỉ gắn augment cho train qua `horizontal_flip_prob`, `brightness`, `contrast`, `saturation` (mặc định tắt).
+- Lật ngang cập nhật box và vùng ignore; raw XML metadata giữ nguyên. Tô xám ignore sau augment màu để giữ đúng giá trị 0.5.
+- Không đổi cách YOLO/Dummy nhận ảnh `[0, 1]`. Các adapter detector thư viện vẫn chỉ là khung ban đầu, sẽ được thay bằng model tự viết.
+- Kiểm tra local: toàn bộ 96 test pass, gồm cả train/predict với Faster R-CNN và FCOS không tải weights, kiểm tra normalize một lần, augment/ignore và vòng chạy CLI. Ruff và kiểm tra whitespace pass; chưa chạy dataset thật/GPU. Thay đổi chưa commit.
 
 ### 2026-12-03 (UA-DETRAC — duyệt và chia commit)
 - Người dùng duyệt phần data UA-DETRAC và yêu cầu commit thành các phần nhỏ theo chức năng: Dataset, DataLoader/registry, preview và tài liệu.
