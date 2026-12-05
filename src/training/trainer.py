@@ -19,7 +19,7 @@ from src.detectors.base import BaseDetectorAdapter
 from src.evaluation.evaluator import evaluate_detector
 from src.evaluation.metrics import DetectionEvaluator
 from src.training.checkpointing import load_checkpoint, save_checkpoint, save_weights
-from src.training.monitor import EarlyStopping, TrainingHistory
+from src.training.monitor import EarlyStopping, TrainingHistory, plot_loss_history
 from src.training.observability import format_iteration_log
 from src.training.optimization import build_lr_scheduler, build_optimizer
 
@@ -251,9 +251,16 @@ class Trainer:
             verbose=True,
             log=self.log,
         )
+        (self.output_dir / "validation_metrics.json").write_text(
+            json.dumps({"global_step": self.global_step, **results}, indent=2, allow_nan=False)
+            + "\n",
+            encoding="utf-8",
+        )
         score = float(results.get(self.monitor_metric, -1.0))
-        if math.isfinite(score) and score >= 0.0 and (
-            self.best_metric is None or score > self.best_metric
+        if (
+            math.isfinite(score)
+            and score >= 0.0
+            and (self.best_metric is None or score > self.best_metric)
         ):
             self.best_metric = score
             if self.checkpoint_dir is not None and self.config.training.checkpoint.save_best:
@@ -269,7 +276,15 @@ class Trainer:
         self.validation_history.append({"global_step": self.global_step, "metrics": results})
         history_metrics = {
             key: (float(results[key]) if math.isfinite(float(results[key])) else None)
-            for key in ("map", "map_50", "map_75", "map_small", "map_medium", "map_large", "mar_100")
+            for key in (
+                "map",
+                "map_50",
+                "map_75",
+                "map_small",
+                "map_medium",
+                "map_large",
+                "mar_100",
+            )
             if key in results
         }
         self.history.append("validation", self.global_step, metrics=history_metrics)
@@ -324,9 +339,14 @@ class Trainer:
     def train(self, max_iterations: int | None = None) -> dict[str, float]:
         """Train up to an ABSOLUTE `max_iterations` global step target."""
         target_iters = (
-            self.config.training.max_iterations if max_iterations is None else int(max_iterations)
+            self.config.training.max_iterations if max_iterations is None else max_iterations
         )
-        if isinstance(target_iters, bool) or target_iters <= 0 or target_iters < self.global_step:
+        if (
+            isinstance(target_iters, bool)
+            or not isinstance(target_iters, int)
+            or target_iters <= 0
+            or target_iters < self.global_step
+        ):
             raise ValueError("max_iterations must be a positive integer >= global_step")
         if self.validation_pending and self.val_loader is None:
             raise ValueError("Checkpoint has pending validation; supply val_loader and evaluator")
@@ -337,12 +357,20 @@ class Trainer:
         log_cfg = self.config.training.logging
         ckpt_cfg = self.config.training.checkpoint
         val_interval = self.config.training.validation_interval
+        self.log.info(
+            "Training start | iter=%d/%d | device=%s | AMP=%s | optimizer=%s | scheduler=%s | lr=%s",
+            self.global_step,
+            target_iters,
+            self.device,
+            self.amp_enabled,
+            type(self.optimizer).__name__,
+            type(self.scheduler).__name__ if self.scheduler is not None else "none",
+            [group["lr"] for group in self.optimizer.param_groups],
+        )
 
         if not self._history_prepared:
             history_path = (
-                self.output_dir / log_cfg.history_file
-                if log_cfg.history_file is not None
-                else None
+                self.output_dir / log_cfg.history_file if log_cfg.history_file is not None else None
             )
             self.history = TrainingHistory(history_path)
             self.history.prepare(self.global_step, validation_pending=self.validation_pending)
@@ -475,5 +503,19 @@ class Trainer:
         (self.output_dir / "run_summary.json").write_text(
             json.dumps(run_summary, indent=2) + "\n",
             encoding="utf-8",
+        )
+        if (
+            log_cfg.plot_file is not None
+            and self.history.path is not None
+            and any(row["event"] == "train" for row in self.history.records)
+        ):
+            plot_path = self.output_dir / log_cfg.plot_file
+            plot_loss_history(self.history.path, output_path=plot_path)
+            self.log.info("Saved training curves to %s", plot_path)
+        self.log.info(
+            "Training complete | iter=%d | reason=%s | output=%s",
+            self.global_step,
+            self.stop_reason,
+            self.output_dir,
         )
         return summary

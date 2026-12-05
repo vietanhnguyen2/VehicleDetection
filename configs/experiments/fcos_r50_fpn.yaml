@@ -81,6 +81,7 @@ training:
   logging:
     log_interval: 50
     history_file: training_history.jsonl
+    plot_file: training_curves.png
     timing_file: training_timing.json
     timing_iters: 50
 
