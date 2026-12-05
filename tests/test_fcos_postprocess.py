@@ -33,6 +33,23 @@ def test_nms_suppresses_only_overlapping_boxes_of_the_same_class():
     assert nms(boxes, scores, 1.0).tolist() == [0, 1, 2]
 
 
+def test_nms_and_batched_nms_max_detections_match_full_slice_including_ties():
+    generator = torch.Generator().manual_seed(17)
+    starts = torch.rand((60, 2), generator=generator) * 200.0
+    boxes = torch.cat((starts, starts + 10.0 + torch.rand((60, 2), generator=generator) * 30.0), -1)
+    # Include both distinct scores and exact ties across classes.
+    scores = torch.cat((torch.full((25,), 0.5), torch.rand((35,), generator=generator)))
+    labels = torch.randint(0, 4, (60,), generator=generator)
+    for limit in (1, 5, 15, 60):
+        assert nms(boxes, scores, 0.5, max_detections=limit).tolist() == nms(boxes, scores, 0.5)[
+            :limit
+        ].tolist()
+        assert (
+            batched_nms(boxes, scores, labels, 0.5, max_detections=limit).tolist()
+            == batched_nms(boxes, scores, labels, 0.5)[:limit].tolist()
+        )
+
+
 def test_postprocess_rejects_padding_clips_and_restores_original_coordinates():
     predictions = make_predictions()
     logit = math.log(0.81 / 0.19)

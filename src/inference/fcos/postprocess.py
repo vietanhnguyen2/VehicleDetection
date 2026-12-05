@@ -163,7 +163,13 @@ class FCOSPostProcessor:
         labels = torch.cat([detections["labels"] for detections in level_detections])
 
         # If every level is empty, batched_nms returns empty indices as well.
-        keep = batched_nms(boxes, scores, labels, self.nms_threshold)[: self.max_detections]
+        keep = batched_nms(
+            boxes,
+            scores,
+            labels,
+            self.nms_threshold,
+            max_detections=self.max_detections,
+        )
         return {"boxes": boxes[keep], "scores": scores[keep], "labels": labels[keep]}
 
     @staticmethod
