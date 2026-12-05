@@ -6,8 +6,8 @@ Khung nghiên cứu và huấn luyện đa mô hình cho bài toán phát hiện
 
 **Hướng triển khai đã chốt (2026-12-03):** tự viết cả bốn kiến trúc model từ đầu.
 Các adapter Torchvision, Hugging Face và Ultralytics hiện có chỉ là khung tích hợp ban đầu;
-DataLoader UA-DETRAC đã có; model tự triển khai sẽ được bổ sung ở các bước tiếp theo.
-Các lệnh dùng adapter thư viện bên dưới mô tả trạng thái code hiện tại.
+FCOS tự viết đã nối với DataLoader UA-DETRAC, trainer, evaluator và inference ảnh/frame.
+Faster R-CNN, DETR và YOLO tự triển khai sẽ được bổ sung ở các bước tiếp theo.
 
 ## Tài liệu chính
 
@@ -36,10 +36,12 @@ VehicleDetection/
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, dataset registry
-│   ├── models/                      # Registry (faster_rcnn, detr, yolo, dummy); kiến trúc FCOS tự viết
-│   ├── training/                    # Trainer chung (AMP, resume, early stop, timing, JSONL history)
+│   ├── models/                      # Kiến trúc mạng: backbone, FPN, head và forward FCOS
+│   ├── detectors/                   # Base, registry và ghép model với train/predict
+│   ├── ops/                         # Point grids, IoU và NMS dùng chung
+│   ├── training/                    # Trainer chung; fcos/ chứa target assignment và loss
 │   ├── evaluation/                  # DetectionEvaluator (COCO/simple, ignore D6, subgroups D4-D5) & benchmarker
-│   ├── inference/                   # Suy luận ảnh đơn / chuỗi frame video & vẽ kết quả
+│   ├── inference/                   # Predictor chung; fcos/ chứa decode và postprocess
 │   └── cli/                         # Entrypoints: train, evaluate, benchmark, infer
 └── tests/                           # Bộ unit & end-to-end tests (pytest)
 ```
@@ -61,6 +63,23 @@ uv sync --group train --group yolo   # Ultralytics YOLOv8 / YOLO11
 uv sync --group eda                  # Notebook EDA UA-DETRAC
 ```
 
+Với FCOS, dùng `uv sync --locked --group train --group dev`. `pyproject.toml`
+là nguồn khai báo dependency; `uv.lock` chốt phiên bản. `requirements.txt` được
+xuất từ lock, gồm stack train/evaluate/inference cho FCOS và không gồm các nhóm
+`dev`, `eda`, `detr`, `yolo`.
+
+```bash
+# Cài trên server/Kaggle bằng pip nếu không dùng uv
+python -m pip install -r requirements.txt
+
+# Sau khi sửa dependency: cập nhật lock rồi xuất lại requirements
+uv lock
+uv export --locked --group train --no-dev --no-hashes --no-emit-project --output-file requirements.txt
+```
+
+Không chỉnh tay `requirements.txt`. Trên Kaggle đã có PyTorch CUDA, kiểm tra môi
+trường hiện có trước khi cài lại stack train.
+
 ## Chạy nhanh khung đa mô hình
 
 ### 1. Smoke test toàn bộ pipeline (không cần tải dataset hay weights)
@@ -69,17 +88,20 @@ uv sync --group eda                  # Notebook EDA UA-DETRAC
 uv run python -m src.cli.train --config configs/experiments/smoke_dummy.yaml
 ```
 
-### 2. Chạy thử Faster R-CNN với dữ liệu giả
+### 2. Chạy thử FCOS tự viết với dữ liệu giả
 
-FCOS đang được chuyển sang triển khai from scratch trong `src/models/fcos/`.
-Kiến trúc đã có; cấu hình FCOS chưa chạy qua CLI được cho đến khi tích hợp loss/predict.
+FCOS dùng kiến trúc trong `src/models/fcos/`, loss trong `src/training/fcos/`,
+postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/fcos.py`.
+Xem [hướng dẫn FCOS](docs/fcos_usage.md) để train UA-DETRAC.
 
 ```bash
 uv run python -m src.cli.train \
-  --config configs/experiments/faster_rcnn_r50_fpn.yaml \
+  --config configs/experiments/fcos_r50_fpn.yaml \
   --override data.dataset=dummy \
+  --override data.image_size='[64,96]' \
   --override model.pretrained=false \
   --override model.pretrained_backbone=false \
+  --override loader.num_workers=0 \
   --max-iterations 4
 ```
 

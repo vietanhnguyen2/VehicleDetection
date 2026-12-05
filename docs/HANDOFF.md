@@ -7,15 +7,15 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** Khung đa mô hình và data/transform đã merge vào `dev` qua PR #1/#2. Trên nhánh `feat/fcos-from-scratch`, người dùng đã duyệt kiến trúc FCOS và việc bỏ adapter Torchvision, yêu cầu commit phần này.
+- **Giai đoạn hiện tại:** Nhánh `feat/fcos-from-scratch`: kiến trúc FCOS (`74c28ad`), refactor `detectors/`/`ops/`, tích hợp train/evaluate/inference FCOS, cải tiến checkpoint/monitor/evaluation, dependency lock và script/tài liệu kiểm chứng đã được verify và chia commit tại local (chưa push).
 - **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
-- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, augment và normalize. Augment train có công tắc chung và xác suất từng phép; Dataset vẫn trả `[0, 1]` và model gọi Normalize dùng chung. Đã merge qua PR #2.
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS chỉ Normalize rồi padding theo batch, không resize ảnh. Vì thế box và vùng ignore giữ nguyên tọa độ ảnh gốc.
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
-- **FCOS:** đã có kiến trúc tự viết và đã bỏ adapter Torchvision theo review. Chưa đăng ký FCOS trong registry đến khi nối loss/predict; YAML FCOS chưa dùng để train được ở checkpoint này.
+- **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
 - **Việc tiếp theo:**
-  1. Phần tiếp theo là target assignment/loss, rồi decode/NMS và tích hợp config/registry; chờ người dùng yêu cầu tiếp tục.
+  1. Người dùng review phần tích hợp train/predict FCOS và chạy thử dữ liệu thật trên Kaggle/server.
   2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
-- **Đã được người dùng duyệt:** kiến trúc FCOS tái sử dụng từ code standalone, bỏ adapter Torchvision và commit phần này (2026-12-03). Chưa yêu cầu push phần FCOS.
+- **Đã được người dùng duyệt:** commit/push kiến trúc, tiếp tục train/predict, refactor toàn bộ theo cách tách chức năng, kiểm chứng cuối và tách commit theo ý nghĩa tại local (chưa yêu cầu push/PR).
 - **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
 ## Quyết định đã chốt
@@ -82,6 +82,50 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-05 (FCOS — verify cuối và tách commit theo chức năng)
+- Rà soát cuối toàn bộ working tree trên nhánh `feat/fcos-from-scratch`: toàn bộ 193 test CPU pass, `ruff check` trên `src`, `tests` và scripts pass, `uv pip check` và đối chiếu `requirements.txt` với `uv export` khớp chính xác, `scripts/verify_fcos_reference.py` pass cả 9 nhóm kiểm tra (`rtol=0`, `atol=0`), không còn import cũ `src.models.*` ngoài kiến trúc FCOS.
+- Sửa 2 lỗi nhỏ phát hiện khi rà soát: dùng `getattr(self.train_loader, "generator", None)` trong `Trainer` (tránh `AttributeError` khi `train_loader` không phải `DataLoader`) và bỏ `--override model.min_size/max_size` đã cũ trong ví dụ FCOS ở `README.md`. Lỗi chung `benchmark_detector()` bỏ qua `include_postprocess=false` giữ nguyên ghi nhận như trong `docs/fcos_verification.md`.
+- Chia toàn bộ thay đổi thành các commit nhỏ theo ý nghĩa chức năng tại local (chưa push); từng commit được tách sạch theo ranh giới module và thứ tự phụ thuộc.
+
+### 2026-12-04 (FCOS — audit đối chiếu implementation gốc)
+- Người dùng xác nhận bản gốc tại `D:\Downloads\CV from Scratch\Object Detection\Pytorch_implementation\FCOS`. Báo cáo đầy đủ: [`fcos_verification.md`](fcos_verification.md); script chạy lại: `scripts/verify_fcos_reference.py`.
+- Khi đồng bộ weights/recipe, preprocessing không augment, P3–P7/raw predictions, 12 ca assignment, từng loss, postprocess/NMS và hai update qua Trainer thật của hai bản khớp chính xác (rtol=0, atol=0). Forward/loss hữu hạn ở kích thước gốc 960×540 sau padding 544×960.
+- 97 test FCOS/UA-DETRAC pass; toàn bộ 193 test pass trên CPU sau thay đổi bỏ resize. Ruff và whitespace pass. CLI train hai update có COCO validation, lưu weights/checkpoint/history/plot; CLI evaluate và inference folder đã chạy bằng dữ liệu giả.
+- Recipe mặc định khác bản gốc: augment chưa có tác dụng trong YAML mới, không random resize, center radius 1.5 thay 0, LR/scheduler/batch/ngân sách và tùy chọn pretraining khác. Checkpoint gốc không trực tiếp resume được wrapper mới; xem báo cáo. Không tự đổi recipe trong lượt audit.
+- Phát hiện lỗi benchmark chung: `include_postprocess=false` vẫn gọi postprocess; đã kiểm tra bằng bộ đếm, chưa sửa. CUDA/dataset thật/hội tụ chưa kiểm chứng; artifact local ở `outputs/fcos_verification/`.
+
+### 2026-12-04 (FCOS — inference ảnh, training monitor và dependency)
+- Theo yêu cầu hoàn thiện cùng lượt, nối đầy đủ optimizer/scheduler, checkpoint/resume, monitor, logging và evaluate vào trainer chung; không thêm trainer FCOS riêng.
+- Checkpoint bổ sung RNG Python/NumPy/PyTorch/CUDA và generator DataLoader; tương thích checkpoint cũ. Test augmentation ngẫu nhiên và dropout với num_workers=0 cho tham số cuối khớp chạy liên tục. Worker RNG/prefetch chưa được lưu để tái lập từng bit khi nhiều worker.
+- Monitor ghi history JSONL, tự xuất biểu đồ loss/LR/mAP khi kết thúc, lưu đầy đủ validation gần nhất và log cấu hình optimizer/scheduler/device cùng kết quả ra console/file. Biểu đồ dùng Agg để chạy không cần GUI.
+- Evaluate tự lưu JSON và báo cáo text; sửa COCO AP với max_detections khác 100 và metric kích thước khi có dự đoán ngoài nhóm. Dùng COCOeval chính thức cho backend coco.
+- Inference ảnh/folder frame đọc từng batch, giữ thứ tự và tọa độ ảnh gốc; nạp plain weights hoặc checkpoint không tải ImageNet. Chưa thêm đọc trực tiếp file video.
+- Cập nhật uv.lock và xuất requirements.txt từ nhóm train; giữ pyproject.toml là nguồn dependency. Đã đồng bộ .venv bằng uv sync --locked --group train --group dev; xem README và docs/fcos_usage.md.
+- Kiểm tra CPU: toàn bộ 193 test pass cả trên môi trường ban đầu (PyTorch 2.9.1) và .venv theo lock mới (PyTorch 2.15.0); Ruff, uv pip check và đối chiếu requirements với uv export pass. Chưa chạy dữ liệu thật/CUDA hoặc đánh giá hội tụ.
+- Chưa commit/push phần tích hợp mới.
+
+### 2026-12-04 (FCOS — bỏ resize khỏi detector)
+- Bỏ `Resize(min_size, max_size)` khỏi FCOS vì ảnh UA-DETRAC gốc 960×540 đã khớp cấu hình 540/960 nên bước này không đổi ảnh train; inference giữ nguyên kích thước ảnh đầu vào.
+- `FCOSDetector` vẫn dùng chung `_prepare_images()` cho `compute_loss()` và `predict()`: mỗi đường đều đưa ảnh RGB `[0,1]` vào detector, rồi Normalize và padding theo batch. `min_size/max_size` được bỏ khỏi YAML FCOS.
+- Cập nhật `docs/fcos_usage.md`; các test cấu hình FCOS không còn đặt min/max resize. Chưa chạy test trong lượt này.
+
+### 2026-12-04 (FCOS — refactor theo chức năng, chờ review)
+- Người dùng duyệt chuyển assignment/loss sang `training/fcos`, decode/postprocess sang `inference/fcos`, detector/base/registry sang `detectors`, geometry/IoU/NMS sang `ops`; `models/fcos` chỉ còn kiến trúc.
+- Di chuyển cả adapter dummy/Faster R-CNN/DETR/YOLO và Torchvision base sang `detectors` để cùng vai trò; giữ logic, chỉ cập nhật import. CLI, trainer, evaluator, predictor và test dùng namespace mới.
+- `Resize` nằm trong `data/transform.py` cho các pipeline cần đổi kích thước. Tại thời điểm tích hợp ban đầu, FCOS gọi Compose Resize/Normalize rồi `batch_images`; quyết định hiện tại bỏ Resize khỏi FCOS được ghi trong nhật ký mới nhất.
+- Đối chiếu tensor trước/sau: loss và box/score/label khớp chính xác; state_dict trước refactor nạp được với strict=True. Kiểm tra import trong tiến trình mới để phát hiện circular imports.
+- Kiểm tra sau refactor: toàn bộ 155 test pass, Ruff và whitespace pass; CLI FCOS chạy hai bước train có validation trên dữ liệu giả. Logic của bảy module detector/base/registry cũ giữ nguyên ngoài đường import.
+- Chưa commit/push phần refactor; dataset thật/CUDA AMP vẫn do người dùng kiểm chứng trên Kaggle/server.
+
+### 2026-12-04 (FCOS — tích hợp train và predict, chờ review)
+- Đã push `74c28ad` lên `origin/feat/fcos-from-scratch` theo yêu cầu. Phần tích hợp mới giữ ở working tree, chưa commit/push.
+- Tái sử dụng loss, geometry và postprocess/NMS của FCOS standalone. Target assignment nhận trực tiếp XYXY/nhãn 0-based, bỏ phụ thuộc VOC/config global và difficult objects; giữ regression ranges, center sampling và chọn box nhỏ nhất.
+- `FCOSDetector` gọi chính `FCOS` tự viết, resize ảnh/box, Normalize dùng chung và `batch_images`. `compute_loss` trả ba loss cho Trainer hiện có; không thêm trainer riêng hay nhánh FCOS đặc biệt trong trainer chung.
+- Decode l/t/r/b, score kết hợp class/centerness, bỏ padding, clip/top-k, NMS riêng từng lớp và trả tọa độ ảnh gốc. `predict` giữ nguyên mode trước đó của từng submodule.
+- YAML không nạp pretrained detector/backbone theo mặc định, train toàn bộ backbone. Backbone ImageNet là tùy chọn; freeze stage giữ BatchNorm cố định. Thêm tham số focal loss/prior/min box size và `docs/fcos_usage.md`.
+- Kiểm tra local: test riêng assignment/loss/postprocess và test tích hợp thật qua Trainer, checkpoint/resume cả momentum/scheduler, JPEG/XML UA-DETRAC mẫu và CLI train hai bước có validation. Chưa chạy dataset thật/GPU, CUDA AMP hay đánh giá hội tụ.
+- Kết quả cuối: toàn bộ 146 test pass trên CPU; `ruff check src tests` và `git diff --check` pass. CLI dùng ảnh giả 64×96, không tải dataset hoặc weights; con số này chỉ xác nhận luồng chạy, không phải kết quả mô hình trên dữ liệu thật.
 
 ### 2026-12-03 (FCOS — kiến trúc đã duyệt)
 - Người dùng duyệt phần kiến trúc và việc bỏ adapter thư viện, yêu cầu commit; chưa yêu cầu push hoặc triển khai phần tiếp theo.
