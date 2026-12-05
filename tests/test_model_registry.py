@@ -9,18 +9,18 @@ import torch
 from torch import nn
 
 from src.config import ModelConfig, OptimizerConfig
-from src.models import (
+from src.detectors import (
     MODEL_REGISTRY,
     DETRAdapter,
     YOLOAdapter,
     build_detector,
 )
-from src.models.detr import (
+from src.detectors.detr import (
     decode_detr_outputs,
     normalized_cxcywh_to_xyxy,
     xyxy_to_normalized_cxcywh,
 )
-from src.models.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
+from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
 
 
 def test_registry_contains_integrated_detectors() -> None:

@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from src.data import DetectionPrediction
+from src.detectors import build_detector
 from src.evaluation import (
     DetectionEvaluator,
     benchmark_detector,
@@ -16,7 +17,6 @@ from src.evaluation import (
     format_evaluation_report,
     mark_ignored_ground_truth,
 )
-from src.models import build_detector
 
 
 def test_ignore_fraction_union_does_not_double_count() -> None:

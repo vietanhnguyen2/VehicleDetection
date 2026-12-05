@@ -27,8 +27,8 @@ from src.data.contracts import (
     validate_images,
     validate_targets,
 )
-from src.models.base import BaseDetectorAdapter
-from src.models.registry import register_detector
+from src.detectors.base import BaseDetectorAdapter
+from src.detectors.registry import register_detector
 
 
 def letterbox_images(

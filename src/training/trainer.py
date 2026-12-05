@@ -15,9 +15,9 @@ from torch.utils.data import DataLoader
 from src.config.experiment import ExperimentConfig, save_experiment_config
 from src.data.contracts import move_targets_to_device
 from src.data.sampler import ResumableBatchSampler
+from src.detectors.base import BaseDetectorAdapter
 from src.evaluation.evaluator import evaluate_detector
 from src.evaluation.metrics import DetectionEvaluator
-from src.models.base import BaseDetectorAdapter
 from src.training.checkpointing import load_checkpoint, save_checkpoint, save_weights
 from src.training.monitor import EarlyStopping, TrainingHistory
 from src.training.observability import format_iteration_log

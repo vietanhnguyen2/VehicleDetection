@@ -12,8 +12,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
+from src.detectors.base import BaseDetectorAdapter
 from src.evaluation.metrics import DetectionEvaluator, format_evaluation_report
-from src.models.base import BaseDetectorAdapter
 
 logger = logging.getLogger(__name__)
 

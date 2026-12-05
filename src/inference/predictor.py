@@ -12,8 +12,8 @@ from torch import Tensor
 from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
-from src.models.base import BaseDetectorAdapter
-from src.models.registry import build_detector
+from src.detectors.base import BaseDetectorAdapter
+from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 
 _CLASS_PALETTE: tuple[str, ...] = (

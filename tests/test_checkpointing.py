@@ -9,7 +9,7 @@ import torch
 
 from src.config import ModelConfig, OptimizerConfig, SchedulerConfig, TrainingConfig
 from src.data import ResumableBatchSampler
-from src.models import build_detector
+from src.detectors import build_detector
 from src.training import (
     EarlyStopping,
     build_lr_scheduler,

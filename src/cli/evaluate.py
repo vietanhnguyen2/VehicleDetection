@@ -15,8 +15,8 @@ from typing import Sequence
 
 from src.config import load_experiment_config
 from src.data import build_dataloaders
+from src.detectors import build_detector
 from src.evaluation import evaluate_detector
-from src.models import build_detector
 from src.training import build_evaluator, load_weights, seed_everything
 
 logger = logging.getLogger(__name__)
