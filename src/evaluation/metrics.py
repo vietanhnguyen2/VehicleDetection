@@ -97,82 +97,115 @@ def _score_records_ignore_aware(
     class_ar_by_thr = np.full((num_thrs, num_classes), -1.0, dtype=np.float64)
     class_gt_counts = [0] * num_classes
 
+    # Precompute subgroup masks once per record instead of repeating for every class.
+    eff_ignored_per_rec = [
+        (rec["gt_ignored"] | (~gt_filter_fn(rec))) if gt_filter_fn is not None else rec["gt_ignored"]
+        for rec in records
+    ]
+    pred_in_sub_per_rec = [
+        pred_filter_fn(rec) if pred_filter_fn is not None else None for rec in records
+    ]
+
     for cls_id in range(num_classes):
         total_gt = 0
+        per_rec_gt: list[tuple[Tensor, Tensor]] = []
+        for rec, eff_ignored in zip(records, eff_ignored_per_rec):
+            cls_gt_mask = rec["gt_labels"] == cls_id
+            c_gt_boxes = rec["gt_boxes"][cls_gt_mask]
+            c_gt_ignored = eff_ignored[cls_gt_mask]
+            active_boxes = c_gt_boxes[~c_gt_ignored]
+            ignored_boxes = c_gt_boxes[c_gt_ignored]
+            total_gt += int(active_boxes.shape[0])
+            per_rec_gt.append((active_boxes, ignored_boxes))
+
+        class_gt_counts[cls_id] = total_gt
+        if total_gt == 0:
+            continue
+
         per_thr_scores: list[list[float]] = [[] for _ in range(num_thrs)]
         per_thr_tps: list[list[int]] = [[] for _ in range(num_thrs)]
 
-        for rec in records:
-            gt_boxes = rec["gt_boxes"]
-            gt_labels = rec["gt_labels"]
-            gt_ignored = rec["gt_ignored"]
-            cls_gt_mask = gt_labels == cls_id
+        for rec, (active_boxes, ignored_boxes), pred_in_sub in zip(
+            records, per_rec_gt, pred_in_sub_per_rec
+        ):
+            cls_pred_mask = rec["pred_labels"] == cls_id
+            c_pred_scores = rec["pred_scores"][cls_pred_mask]
+            if len(c_pred_scores) == 0:
+                continue
 
-            if gt_filter_fn is not None:
-                in_subgroup = gt_filter_fn(rec)
-                # Keep all GT of this class; mark out-of-subgroup GT as ignored.
-                eff_ignored = gt_ignored | (~in_subgroup)
-            else:
-                eff_ignored = gt_ignored
-
-            c_gt_boxes = gt_boxes[cls_gt_mask]
-            c_gt_ignored = eff_ignored[cls_gt_mask]
-            active_mask = ~c_gt_ignored
-            active_boxes = c_gt_boxes[active_mask]
-            ignored_boxes = c_gt_boxes[c_gt_ignored]
-            total_gt += int(active_boxes.shape[0])
-
-            pred_boxes = rec["pred_boxes"]
-            pred_scores = rec["pred_scores"]
-            pred_labels = rec["pred_labels"]
-            cls_pred_mask = pred_labels == cls_id
-            c_pred_boxes = pred_boxes[cls_pred_mask]
-            c_pred_scores = pred_scores[cls_pred_mask]
+            c_pred_boxes = rec["pred_boxes"][cls_pred_mask]
             c_pred_in_subgroup = (
-                pred_filter_fn(rec)[cls_pred_mask]
-                if pred_filter_fn is not None
+                pred_in_sub[cls_pred_mask]
+                if pred_in_sub is not None
                 else torch.ones(len(c_pred_scores), dtype=torch.bool)
             )
 
-            if len(c_pred_scores) == 0:
-                continue
             order = c_pred_scores.argsort(descending=True, stable=True)[:max_detections]
             c_pred_boxes = c_pred_boxes[order]
             c_pred_scores = c_pred_scores[order]
             c_pred_in_subgroup = c_pred_in_subgroup[order]
 
-            iou_active = _box_iou_matrix(c_pred_boxes, active_boxes)
-            iou_ignored = _box_iou_matrix(c_pred_boxes, ignored_boxes)
+            num_active = int(active_boxes.shape[0])
+            num_ignored = int(ignored_boxes.shape[0])
+
+            # Fast path: no GT of this class in the image; every in-subgroup pred is FP.
+            if num_active == 0 and num_ignored == 0:
+                fp_scores = c_pred_scores[c_pred_in_subgroup].tolist()
+                if fp_scores:
+                    fp_zeros = [0] * len(fp_scores)
+                    for t_idx in range(num_thrs):
+                        per_thr_scores[t_idx].extend(fp_scores)
+                        per_thr_tps[t_idx].extend(fp_zeros)
+                continue
+
+            max_ign_iou_tensor = (
+                _box_iou_matrix(c_pred_boxes, ignored_boxes).max(dim=1).values
+                if num_ignored > 0
+                else None
+            )
+
+            # Fast path: only ignored GT present; vectorize ignore-hit filtering per threshold.
+            if num_active == 0:
+                assert max_ign_iou_tensor is not None
+                max_ign_np = max_ign_iou_tensor.numpy()
+                scores_np = c_pred_scores.numpy()
+                in_sub_np = c_pred_in_subgroup.numpy()
+                for t_idx, thr in enumerate(iou_thrs):
+                    fp_scores = scores_np[(max_ign_np < thr) & in_sub_np].tolist()
+                    if fp_scores:
+                        per_thr_scores[t_idx].extend(fp_scores)
+                        per_thr_tps[t_idx].extend([0] * len(fp_scores))
+                continue
+
+            iou_active_rows = _box_iou_matrix(c_pred_boxes, active_boxes).tolist()
+            max_ign_iou = max_ign_iou_tensor.tolist() if max_ign_iou_tensor is not None else None
+            scores_list = c_pred_scores.tolist()
+            in_sub_list = c_pred_in_subgroup.tolist()
 
             for t_idx, thr in enumerate(iou_thrs):
-                matched = torch.zeros((active_boxes.shape[0],), dtype=torch.bool)
-                for p_idx in range(c_pred_boxes.shape[0]):
-                    score = float(c_pred_scores[p_idx].item())
-                    best_iou = 0.0
-                    best_gt = -1
-                    if active_boxes.shape[0] > 0:
-                        row = iou_active[p_idx].clone()
-                        row[matched] = -1.0
-                        val, idx = row.max(dim=0)
-                        best_iou = float(val.item())
-                        best_gt = int(idx.item())
-                    if best_iou >= thr and best_gt >= 0:
-                        matched[best_gt] = True
-                        per_thr_scores[t_idx].append(score)
-                        per_thr_tps[t_idx].append(1)
-                    else:
-                        # Check ignored GT before penalizing as FP.
-                        ign_hit = (
-                            ignored_boxes.shape[0] > 0
-                            and float(iou_ignored[p_idx].max().item()) >= thr
-                        )
-                        if not ign_hit and c_pred_in_subgroup[p_idx]:
-                            per_thr_scores[t_idx].append(score)
-                            per_thr_tps[t_idx].append(0)
-
-        class_gt_counts[cls_id] = total_gt
-        if total_gt == 0:
-            continue
+                matched = [False] * num_active
+                matched_count = 0
+                thr_scores = per_thr_scores[t_idx]
+                thr_tps = per_thr_tps[t_idx]
+                for p_idx, score in enumerate(scores_list):
+                    if matched_count < num_active:
+                        best_iou = -1.0
+                        best_gt = -1
+                        for g_idx, val in enumerate(iou_active_rows[p_idx]):
+                            if not matched[g_idx] and val > best_iou:
+                                best_iou = val
+                                best_gt = g_idx
+                        if best_iou >= thr and best_gt >= 0:
+                            matched[best_gt] = True
+                            matched_count += 1
+                            thr_scores.append(score)
+                            thr_tps.append(1)
+                            continue
+                    # Check ignored GT before penalizing as FP.
+                    ign_hit = max_ign_iou is not None and max_ign_iou[p_idx] >= thr
+                    if not ign_hit and in_sub_list[p_idx]:
+                        thr_scores.append(score)
+                        thr_tps.append(0)
 
         for t_idx in range(num_thrs):
             scores_list = per_thr_scores[t_idx]
