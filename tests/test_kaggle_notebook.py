@@ -1,0 +1,286 @@
+"""Verification for the standalone Kaggle FCOS training notebook."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts.build_fcos_kaggle_notebook import CONFIG_ASSETS, SETTINGS, build_notebook
+
+ROOT = Path(__file__).resolve().parents[1]
+NOTEBOOK_PATH = ROOT / "notebooks" / "train_fcos_kaggle.ipynb"
+
+
+def _cell_text(cell: dict) -> str:
+    return "".join(cell["source"])
+
+
+def test_builder_is_deterministic_valid_and_matches_checked_in_notebook() -> None:
+    first = build_notebook(ROOT)
+    second = build_notebook(ROOT)
+    assert first == second
+    assert first["nbformat"] == 4
+    assert first["nbformat_minor"] == 5
+
+    ids = [cell["id"] for cell in first["cells"]]
+    assert len(ids) == len(set(ids))
+
+    for cell in first["cells"]:
+        if cell["cell_type"] == "code":
+            assert cell["outputs"] == []
+            assert cell["execution_count"] is None
+            src = _cell_text(cell)
+            if cell["metadata"].get("vd_role") == "source":
+                header, body = src.split("\n", 1)
+                assert header.startswith("%%vd_module ")
+                compile(body, header, "exec")
+            else:
+                compile(src, cell["id"], "exec")
+
+    assert NOTEBOOK_PATH.is_file()
+    assert json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8")) == first
+
+
+def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
+    notebook = build_notebook(ROOT)
+    manifest = notebook["metadata"]["vd_source_manifest"]
+    expected_modules = {
+        "src",
+        "src.config.experiment",
+        "src.data.ua_detrac.dataset",
+        "src.data.ua_detrac.dataloader",
+        "src.models.fcos.fcos",
+        "src.detectors.fcos",
+        "src.ops.boxes",
+        "src.ops.points",
+        "src.training.fcos.target_assignment",
+        "src.training.fcos.loss",
+        "src.training.trainer",
+        "src.inference.fcos.postprocess",
+        "src.inference.predictor",
+        "src.evaluation.metrics",
+        "src.cli.train",
+        "src.cli.evaluate",
+    }
+    assert expected_modules.issubset(manifest)
+
+    source_cells = {
+        cell["metadata"]["vd_module"]: _cell_text(cell)
+        for cell in notebook["cells"]
+        if cell["metadata"].get("vd_role") == "source"
+    }
+    for name, item in manifest.items():
+        if item["path"] is None:
+            assert name not in source_cells
+            continue
+        disk_source = (ROOT / item["path"]).read_text(encoding="utf-8")
+        assert item["sha256"] == hashlib.sha256(disk_source.encode("utf-8")).hexdigest()
+        assert source_cells[name] == f"%%vd_module {name}\n" + disk_source
+
+    config_hashes = notebook["metadata"]["vd_config_sha256"]
+    for rel_path in CONFIG_ASSETS:
+        disk_text = (ROOT / rel_path).read_text(encoding="utf-8")
+        assert config_hashes[rel_path] == hashlib.sha256(disk_text.encode("utf-8")).hexdigest()
+
+
+def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
+    assert SETTINGS["data_root"] == "/kaggle/input/datasets/bratjay/ua-detrac-orig"
+    assert SETTINGS["output_dir"] == "/kaggle/working/outputs/exp02_fcos_r50_fpn"
+    assert SETTINGS["num_workers"] == 0
+    assert SETTINGS["max_iterations"] == 15000
+    assert SETTINGS["validation_interval"] == 1500
+    assert SETTINGS["checkpoint_interval"] == 1500
+    assert SETTINGS["test_stride"] == 10
+    assert SETTINGS["pretrained_backbone"] is True
+    assert SETTINGS["smoke_test"] is False
+    assert SETTINGS["run_test_eval"] is True
+    assert SETTINGS["resume"] is None
+
+
+def test_isolated_execution_without_checkout_trains_evaluates_and_infers(tmp_path: Path) -> None:
+    """Execute the standalone notebook in an isolated process with NO repo checkout."""
+    script = f"""
+import json
+import sys
+import types
+from pathlib import Path
+
+import matplotlib
+import torch
+from PIL import Image
+
+matplotlib.use("Agg")
+torch.set_num_threads(1)
+
+# Provide lightweight IPython shims if running outside a Jupyter/Kaggle environment.
+if "IPython" not in sys.modules:
+    try:
+        import IPython  # noqa: F401
+    except ImportError:
+        ip_mod = types.ModuleType("IPython")
+        ip_mod.version_info = (8, 30)
+        ip_mod.get_ipython = lambda: None
+        core_mod = types.ModuleType("IPython.core")
+        magic_mod = types.ModuleType("IPython.core.magic")
+        registered_magics = {{}}
+        def _register_cell_magic(fn):
+            registered_magics[fn.__name__] = fn
+            return fn
+        magic_mod.register_cell_magic = _register_cell_magic
+        display_mod = types.ModuleType("IPython.display")
+        display_mod.Image = lambda filename=None: f"<Image:{{filename}}>"
+        display_mod.display = lambda obj: None
+        sys.modules["IPython"] = ip_mod
+        sys.modules["IPython.core"] = core_mod
+        sys.modules["IPython.core.magic"] = magic_mod
+        sys.modules["IPython.display"] = display_mod
+
+nb = json.loads(Path({str(NOTEBOOK_PATH)!r}).read_text(encoding="utf-8"))
+ns = {{}}
+
+
+def run_role_cells(roles):
+    for cell in nb["cells"]:
+        role = cell["metadata"].get("vd_role")
+        if role not in roles:
+            continue
+        src = "".join(cell["source"])
+        if role == "source":
+            header, body = src.split("\\n", 1)
+            magic_name, line = header[2:].split(" ", 1)
+            ns[magic_name](line, body)
+        else:
+            exec(compile(src, f"cell:{{cell['id']}}", "exec"), ns)
+
+
+# 1. Load embedded modules and configs without any repo checkout on sys.path.
+run_role_cells(("module_setup", "source", "configs", "loader", "settings"))
+
+import src.config.experiment as exp_mod
+import src.detectors.fcos as fcos_mod
+
+assert getattr(exp_mod, "__embedded_vd__", False) is True
+assert exp_mod.__file__.startswith("/__vd_embedded__/")
+assert getattr(fcos_mod, "__embedded_vd__", False) is True
+
+# Verify broken module edit fails cleanly without corrupting EMBEDDED_SOURCES.
+saved_src = ns["EMBEDDED_SOURCES"]["src.config.model"]["source"]
+try:
+    ns["vd_module"]("src.config.model", "def broken(")
+except SyntaxError:
+    pass
+else:
+    raise AssertionError("Broken Python was accepted by %%vd_module")
+assert ns["EMBEDDED_SOURCES"]["src.config.model"]["source"] == saved_src
+
+# 2. Build a tiny UA-DETRAC-structured mini-dataset in tmp_path.
+work = Path({str(tmp_path)!r})
+ds_root = work / "ua-detrac-orig"
+img_root = ds_root / "DETRAC-Images" / "DETRAC-Images"
+train_xml = ds_root / "DETRAC-Train-Annotations-XML" / "DETRAC-Train-Annotations-XML"
+test_xml = ds_root / "DETRAC-Test-Annotations-XML" / "DETRAC-Test-Annotations-XML"
+train_xml.mkdir(parents=True, exist_ok=True)
+test_xml.mkdir(parents=True, exist_ok=True)
+
+def make_xml(video):
+    return (
+        f'<sequence name="{{video}}">\\n'
+        f'  <sequence_attribute camera_state="stable" sence_weather="sunny"/>\\n'
+        f'  <ignored_region><box left="70.0" top="0.0" width="20.0" height="15.0"/></ignored_region>\\n'
+        f'  <frame density="1" num="1"><target_list><target id="1">'
+        f'<box left="10.0" top="10.0" width="32.0" height="24.0"/>'
+        f'<attribute orientation="0.0" speed="1.0" trajectory_length="1" truncation_ratio="0.0" vehicle_type="car"/>'
+        f'</target></target_list></frame>\\n'
+        f'  <frame density="1" num="2"><target_list><target id="1">'
+        f'<box left="12.0" top="10.0" width="32.0" height="24.0"/>'
+        f'<attribute orientation="0.0" speed="1.0" trajectory_length="2" truncation_ratio="0.0" vehicle_type="car"/>'
+        f'</target></target_list></frame>\\n'
+        f'</sequence>\\n'
+    )
+
+for video, xml_dir in (("MVI_00001", train_xml), ("MVI_00002", train_xml), ("MVI_00003", test_xml)):
+    vdir = img_root / video
+    vdir.mkdir(parents=True, exist_ok=True)
+    for frame in (1, 2):
+        Image.new("RGB", (96, 64), (40 * frame, 80, 120)).save(vdir / f"img{{frame:05d}}.jpg")
+    (xml_dir / f"{{video}}.xml").write_text(make_xml(video), encoding="utf-8")
+
+mini_split = work / "mini_split.json"
+mini_split.write_text(json.dumps({{
+    "scene_groups": {{"G01": ["MVI_00001"], "G02": ["MVI_00002"]}},
+    "val_groups": ["G02"],
+    "classes": ["car", "bus", "van", "others"],
+}}), encoding="utf-8")
+ns["SPLIT_CONFIG_PATH"] = mini_split
+
+# Configure fast 2-iteration CPU run exercising in-training eval + final best/last/test eval + infer.
+ns["SETTINGS"].update({{
+    "data_root": str(ds_root),
+    "output_dir": str(work / "outputs" / "fcos_isolated"),
+    "device": "cpu",
+    "amp_enabled": False,
+    "pretrained_backbone": False,
+    "max_iterations": 2,
+    "validation_interval": 1,
+    "checkpoint_interval": 1,
+    "log_interval": 1,
+    "timing_iters": 1,
+    "warmup_iters": 1,
+    "early_stopping_patience": 0,
+    "train_stride": 1,
+    "val_stride": 1,
+    "test_stride": 1,
+    "train_batch_size": 1,
+    "eval_batch_size": 1,
+    "num_workers": 0,
+    "run_test_eval": True,
+}})
+
+run_role_cells(("preflight", "train", "curves", "eval", "infer", "artifacts"))
+
+out_dir = ns["OUTPUT_DIR"]
+for expected in (
+    "source_manifest.json",
+    "train_data_preview.png",
+    "resolved_config.json",
+    "run_summary.json",
+    "training_history.jsonl",
+    "training_curves.png",
+    "validation_metrics.json",
+    "checkpoints/best_weights.pth",
+    "checkpoints/final_weights.pth",
+    "checkpoints/last_checkpoint.pth",
+    "eval_val_best.json",
+    "eval_val_best.report.txt",
+    "eval_val_last.json",
+    "eval_val_last.report.txt",
+    "eval_test_best.json",
+    "eval_test_best.report.txt",
+):
+    assert (out_dir / expected).is_file(), f"Missing artifact: {{expected}}"
+
+assert len(list((out_dir / "val_samples").glob("*.png"))) == 2
+print("ISOLATED_NOTEBOOK_OK")
+"""
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        part
+        for part in env.get("PYTHONPATH", "").split(os.pathsep)
+        if part and Path(part).resolve() != ROOT
+    )
+    run = subprocess.run(
+        [sys.executable, "-X", "utf8", "-B", "-"],
+        input=script,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stdout + "\n" + run.stderr
+    assert "ISOLATED_NOTEBOOK_OK" in run.stdout
