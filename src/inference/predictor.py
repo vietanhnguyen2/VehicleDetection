@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
@@ -82,8 +83,15 @@ class DetectorPredictor:
         weights_path: str | Path | None = None,
         device: torch.device | str | None = None,
     ) -> DetectorPredictor:
+        """Build a predictor and optionally restore local weights or a checkpoint."""
+        if weights_path is not None and not Path(weights_path).is_file():
+            raise FileNotFoundError(f"Weights file not found: {weights_path}")
         target_device = torch.device(device or config.resolve_device())
-        model = build_detector(config.model)
+        model_config = config.model
+        if weights_path is not None and model_config.architecture == "fcos":
+            # Local weights already include the backbone; skip ImageNet loading.
+            model_config = replace(model_config, pretrained=False, pretrained_backbone=False)
+        model = build_detector(model_config)
         if weights_path is not None:
             load_weights(model, weights_path, strict=True)
         return cls(model, device=target_device)
@@ -109,8 +117,8 @@ class DetectorPredictor:
         batch_size: int = 1,
     ) -> list[DetectionPrediction]:
         """Run batched detection over an ordered sequence of video frames."""
-        if batch_size <= 0:
-            raise ValueError("batch_size must be positive")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
+            raise ValueError("batch_size must be a positive integer")
         results: list[DetectionPrediction] = []
         for start in range(0, len(frames), batch_size):
             chunk = frames[start : start + batch_size]
