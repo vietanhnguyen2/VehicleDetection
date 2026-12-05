@@ -1,4 +1,4 @@
-# Baseline 2: One-stage anchor-free detector (FCOS ResNet50-FPN).
+# Baseline 2: From-scratch FCOS with ResNet50-FPN.
 # To smoke-test without UA-DETRAC data:
 #   uv run python -m src.cli.train --config configs/experiments/fcos_r50_fpn.yaml \
 #     --override data.dataset=dummy --override model.pretrained=false --override model.pretrained_backbone=false \
@@ -19,18 +19,20 @@ model:
   variant: resnet50_fpn
   num_classes: 4
   class_names: [car, bus, van, others]
-  pretrained: true
-  pretrained_backbone: true
-  trainable_backbone_layers: 3
+  pretrained: false
+  pretrained_backbone: false
+  trainable_backbone_layers: null
   input_size: [540, 960]
-  min_size: 540
-  max_size: 960
   score_thresh: 0.05
   nms_thresh: 0.6
   detections_per_img: 100
   extra:
+    prior_probability: 0.01
+    focal_alpha: 0.25
+    focal_gamma: 2.0
     center_sampling_radius: 1.5
     topk_candidates: 1000
+    min_box_size: 0.0
 
 data:
   dataset: ua_detrac

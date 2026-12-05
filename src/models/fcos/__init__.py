@@ -1,4 +1,4 @@
-"""Local FCOS architecture awaiting training and prediction integration."""
+"""ResNet50-FPN FCOS architecture."""
 
 from src.models.fcos.fcos import FCOS
 

@@ -25,18 +25,22 @@ from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, tar
 
 def test_registry_contains_integrated_detectors() -> None:
     names = set(MODEL_REGISTRY.names())
-    assert {"dummy", "faster_rcnn", "detr", "yolo"}.issubset(names)
+    assert {"dummy", "faster_rcnn", "fcos", "detr", "yolo"}.issubset(names)
 
 
-def test_unintegrated_fcos_does_not_build_a_library_detector() -> None:
+def test_registry_builds_local_fcos_detector() -> None:
+    from src.detectors.fcos import FCOSDetector
+    from src.models.fcos import FCOS
+
     cfg = ModelConfig(
         architecture="fcos",
         variant="resnet50_fpn",
         pretrained=False,
         pretrained_backbone=False,
     )
-    with pytest.raises(KeyError, match="fcos"):
-        build_detector(cfg)
+    model = build_detector(cfg)
+    assert isinstance(model, FCOSDetector)
+    assert isinstance(model.network, FCOS)
 
 
 def test_dummy_adapter_train_backward_and_predict(sample_batch) -> None:
