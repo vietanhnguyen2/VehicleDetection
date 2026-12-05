@@ -62,12 +62,16 @@ def test_evaluator_perfect_zero_ignore_and_subgroups() -> None:
         "occlusion_source": ["none", "vehicle", "none"],
     }
     perfect_pred = DetectionPrediction(
-        boxes=torch.tensor([[10.0, 10.0, 30.0, 30.0], [50.0, 50.0, 150.0, 150.0]], dtype=torch.float32),
+        boxes=torch.tensor(
+            [[10.0, 10.0, 30.0, 30.0], [50.0, 50.0, 150.0, 150.0]], dtype=torch.float32
+        ),
         scores=torch.tensor([0.95, 0.90], dtype=torch.float32),
         labels=torch.tensor([0, 1], dtype=torch.int64),
     )
 
-    ev = DetectionEvaluator(class_names, backend="simple", apply_ignore_regions=True, compute_subgroups=True)
+    ev = DetectionEvaluator(
+        class_names, backend="simple", apply_ignore_regions=True, compute_subgroups=True
+    )
     ev.update([perfect_pred], [target])
     res = ev.compute()
     assert res["map"] == pytest.approx(1.0)
@@ -110,3 +114,50 @@ def test_evaluate_detector_preserves_modes_and_benchmark_runs(smoke_config) -> N
     assert report["profile"]["total_params"] > 0
     md = format_benchmark_markdown([report])
     assert smoke_config.experiment_id in md
+
+
+@pytest.mark.parametrize("max_detections", [1, 5, 10, 50, 100, 200])
+def test_coco_metrics_respect_custom_detection_limit(max_detections):
+    pytest.importorskip("pycocotools")
+    target = {
+        "boxes": torch.tensor([[0.0, 0.0, 20.0, 20.0], [30.0, 0.0, 50.0, 20.0]]),
+        "labels": torch.tensor([0, 0]),
+        "image_id": 1,
+        "original_size": (128, 128),
+    }
+    prediction = DetectionPrediction(
+        boxes=target["boxes"].clone(),
+        scores=torch.tensor([0.9, 0.8]),
+        labels=target["labels"].clone(),
+    )
+    evaluator = DetectionEvaluator(("car",), backend="coco", max_detections=max_detections)
+    evaluator.update([prediction], [target])
+    result = evaluator.compute()
+    expected = 51 / 101 if max_detections == 1 else 1.0
+    assert result["map"] == pytest.approx(expected)
+    assert result["per_class"]["car"]["ap"] == pytest.approx(expected)
+    assert result["mar_100"] == pytest.approx(0.5 if max_detections == 1 else 1.0)
+
+
+@pytest.mark.parametrize("backend", ["simple", "coco"])
+def test_size_metrics_ignore_unmatched_predictions_outside_bucket(backend):
+    if backend == "coco":
+        pytest.importorskip("pycocotools")
+    target = {
+        "boxes": torch.tensor([[0.0, 0.0, 20.0, 20.0]]),
+        "labels": torch.tensor([0]),
+        "image_id": 1,
+        "original_size": (512, 512),
+    }
+    prediction = DetectionPrediction(
+        boxes=torch.tensor([[100.0, 100.0, 300.0, 300.0], [0.0, 0.0, 20.0, 20.0]]),
+        scores=torch.tensor([0.99, 0.9]),
+        labels=torch.tensor([0, 0]),
+    )
+    evaluator = DetectionEvaluator(("car",), backend=backend)
+    evaluator.update([prediction], [target])
+    result = evaluator.compute()
+    assert result["map"] == pytest.approx(0.5)
+    assert result["map_small"] == pytest.approx(1.0)
+    assert result["subgroups"]["size_coco"]["small"]["map"] == pytest.approx(1.0)
+    assert result["subgroups"]["size_detrac"]["small"]["map"] == pytest.approx(1.0)
