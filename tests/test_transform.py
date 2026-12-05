@@ -45,6 +45,53 @@ def test_normalize_is_once_per_channel_and_keeps_input() -> None:
 
 
 @pytest.mark.parametrize("empty", [False, True])
+def test_resize_scales_boxes_and_ignore_without_changing_raw_metadata(empty: bool) -> None:
+    from src.data.transform import Resize
+
+    image = torch.full((3, 10, 20), 0.5)
+    boxes = torch.zeros(0, 4) if empty else torch.tensor([[2., 1., 10., 8.]])
+    target = {
+        "boxes": boxes,
+        "ignored_regions": torch.tensor([[0., 2., 4., 10.]]),
+        "boxes_xywh_original": boxes.clone(),
+        "labels": torch.tensor([] if empty else [3], dtype=torch.int64),
+        "original_size": (10, 20),
+    }
+    resized, result = Resize(min_size=20, max_size=30)(image, target)
+    assert resized.shape == (3, 15, 30)
+    assert torch.all(resized == 0.5)
+    torch.testing.assert_close(result["ignored_regions"], torch.tensor([[0., 3., 6., 15.]]))
+    if empty:
+        assert result["boxes"].shape == (0, 4)
+    else:
+        torch.testing.assert_close(result["boxes"], torch.tensor([[3., 1.5, 15., 12.]]))
+    torch.testing.assert_close(result["boxes_xywh_original"], boxes)
+    torch.testing.assert_close(target["boxes"], boxes)
+    torch.testing.assert_close(target["ignored_regions"], torch.tensor([[0., 2., 4., 10.]]))
+    assert result["original_size"] == (10, 20)
+    assert result["labels"] is target["labels"]
+
+
+def test_resize_uses_rounded_dimensions_for_box_coordinates() -> None:
+    from src.data.transform import Resize
+
+    image, target = Resize(min_size=8, max_size=12)(
+        torch.zeros(3, 5, 7), {"boxes": torch.tensor([[0., 0., 7., 5.]])},
+    )
+    assert image.shape == (3, 8, 11)
+    torch.testing.assert_close(target["boxes"], torch.tensor([[0., 0., 11., 8.]]))
+    assert Resize(min_size=8, max_size=12)(image).shape == image.shape
+
+
+@pytest.mark.parametrize("min_size,max_size", [(0, 10), (20, 10), (True, 10)])
+def test_resize_rejects_invalid_sizes(min_size, max_size) -> None:
+    from src.data.transform import Resize
+
+    with pytest.raises(ValueError):
+        Resize(min_size=min_size, max_size=max_size)
+
+
+@pytest.mark.parametrize("empty", [False, True])
 def test_horizontal_flip_moves_boxes_and_ignore_but_keeps_raw_metadata(empty: bool) -> None:
     from src.data.transform import RandomHorizontalFlip
 
