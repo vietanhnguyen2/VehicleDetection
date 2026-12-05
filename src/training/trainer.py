@@ -190,6 +190,7 @@ class Trainer:
             validation_pending=self.validation_pending,
             scheduler=self.scheduler,
             sampler=self.batch_sampler,
+            loader_generator=getattr(self.train_loader, "generator", None),
             scaler=self.scaler,
             early_stopping=self.early_stopping,
             metadata=self._checkpoint_metadata(),
@@ -311,6 +312,7 @@ class Trainer:
             checkpoint_path,
             scheduler=self.scheduler,
             sampler=self.batch_sampler,
+            loader_generator=getattr(self.train_loader, "generator", None),
             scaler=self.scaler,
             early_stopping=self.early_stopping,
         )
