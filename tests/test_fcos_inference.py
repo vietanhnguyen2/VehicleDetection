@@ -38,6 +38,8 @@ def fcos_files(tmp_path_factory):
                 "variant": "resnet50_fpn",
                 "pretrained": False,
                 "pretrained_backbone": False,
+                "min_size": 48,
+                "max_size": 80,
                 "detections_per_img": 10,
                 "extra": {"topk_candidates": 20},
             },

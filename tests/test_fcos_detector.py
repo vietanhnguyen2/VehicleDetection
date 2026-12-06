@@ -22,13 +22,18 @@ def single_cpu_thread():
 
 def model_config(**kwargs):
     """Use small images and random weights for offline integration tests."""
+    defaults = {
+        "min_size": 48,
+        "max_size": 80,
+    }
+    defaults.update(kwargs)
     return ModelConfig(
         architecture="fcos",
         variant="resnet50_fpn",
         pretrained=False,
         pretrained_backbone=False,
         detections_per_img=10,
-        **kwargs,
+        **defaults,
     )
 
 
@@ -92,15 +97,19 @@ def test_frozen_backbone_stages_keep_batch_norm_statistics_fixed():
     assert model.network.backbone.layer2[0].conv1.weight.requires_grad
 
 
-def test_preprocessing_normalizes_once_and_pads_without_resizing():
-    model = build_detector(model_config())
+def test_preprocessing_resizes_normalizes_once_and_pads():
+    model = build_detector(model_config(min_size=32, max_size=48))
     captured = []
     handle = model.network.register_forward_pre_hook(
         lambda module, args: captured.append(args[0].detach().clone())
     )
+    # Exact target size (32x48) keeps its shape without interpolation, then pads to 32x64.
     model.predict([torch.full((3, 32, 48), 0.5)], score_thresh=1.0)
+    # Oversized 16:9 image (64x96) downscales keeping aspect ratio to 32x48, then pads to 32x64.
+    model.predict([torch.full((3, 64, 96), 0.5)], score_thresh=1.0)
     handle.remove()
     assert captured[0].shape == (1, 3, 32, 64)
+    assert captured[1].shape == (1, 3, 32, 64)
     torch.testing.assert_close(
         captured[0][0, :, 0, 0],
         torch.tensor(
@@ -111,6 +120,29 @@ def test_preprocessing_normalizes_once_and_pads_without_resizing():
             ]
         ),
     )
+
+
+def test_oversized_image_predicts_in_original_coordinates_and_scales_targets_on_train():
+    model = build_detector(model_config(min_size=32, max_size=64)).train()
+    image = torch.rand(3, 96, 192)
+    target = {
+        "boxes": torch.tensor([[12.0, 12.0, 108.0, 84.0]]),
+        "labels": torch.tensor([1]),
+        "image_id": 1,
+        "original_size": (96, 192),
+    }
+    original_boxes = target["boxes"].clone()
+    batch, image_sizes, original_sizes, prepared_targets = model._prepare_images([image], [target])
+    assert batch.shape == (1, 3, 32, 64)
+    assert image_sizes == [(32, 64)]
+    assert original_sizes == [(96, 192)]
+    torch.testing.assert_close(prepared_targets[0]["boxes"], original_boxes / 3.0)
+    torch.testing.assert_close(target["boxes"], original_boxes)
+
+    prediction = model.predict([image], score_thresh=0.0)[0]
+    assert len(prediction.boxes) > 0
+    assert (prediction.boxes[:, 0::2] >= 0).all() and (prediction.boxes[:, 0::2] <= 192).all()
+    assert (prediction.boxes[:, 1::2] >= 0).all() and (prediction.boxes[:, 1::2] <= 96).all()
 
 
 def test_trainer_can_train_validate_checkpoint_and_resume(smoke_config):

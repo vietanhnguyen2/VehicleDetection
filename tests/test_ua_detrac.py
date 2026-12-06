@@ -444,7 +444,7 @@ def test_local_fcos_trains_and_validates_with_ua_detrac_samples(ua_config) -> No
 
     ua_config.model = ModelConfig(
         architecture="fcos", variant="resnet50_fpn", pretrained=False,
-        pretrained_backbone=False, score_thresh=1.0,
+        pretrained_backbone=False, min_size=48, max_size=80, score_thresh=1.0,
     )
     previous_threads = torch.get_num_threads()
     torch.set_num_threads(1)
