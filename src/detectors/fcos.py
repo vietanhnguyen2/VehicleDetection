@@ -17,7 +17,7 @@ from src.data.contracts import (
     validate_images,
     validate_targets,
 )
-from src.data.transform import Normalize
+from src.data.transform import Compose, Normalize, Resize
 from src.detectors.base import BaseDetectorAdapter
 from src.detectors.registry import register_detector
 from src.inference.fcos.postprocess import FCOSPostProcessor
@@ -46,7 +46,12 @@ class FCOSDetector(BaseDetectorAdapter):
             pretrained_backbone=model_config.pretrained_backbone,
             prior_probability=float(extra.get("prior_probability", 0.01)),
         )
-        self.normalize = Normalize()
+        self.preprocess = Compose(
+            [
+                Resize(model_config.min_size, model_config.max_size),
+                Normalize(),
+            ]
+        )
         self.assigner = TargetAssigner(
             num_classes=self.num_classes,
             center_sampling_radius=float(extra.get("center_sampling_radius", 0.0)),
@@ -78,7 +83,7 @@ class FCOSDetector(BaseDetectorAdapter):
         return self
 
     def _prepare_images(self, images, targets=None):
-        """Normalize canonical images and pad the batch without resizing."""
+        """Resize keeping aspect ratio, normalize canonical images and pad the batch."""
         images = validate_images(images)
         original_sizes = [tuple(image.shape[-2:]) for image in images]
         if targets is not None:
@@ -88,12 +93,18 @@ class FCOSDetector(BaseDetectorAdapter):
             targets = move_targets_to_device(targets, self.device)
 
         prepared_images = []
-        for image in images:
+        prepared_targets = []
+        for idx, image in enumerate(images):
             image = image.to(device=self.device, dtype=torch.float32)
-            prepared_images.append(self.normalize(image))
+            if targets is None:
+                prepared_images.append(self.preprocess(image))
+            else:
+                resized_image, resized_target = self.preprocess(image, targets[idx])
+                prepared_images.append(resized_image)
+                prepared_targets.append(resized_target)
 
         batch, image_sizes = batch_images(prepared_images)
-        return batch, image_sizes, original_sizes, targets if targets is not None else []
+        return batch, image_sizes, original_sizes, prepared_targets
 
     def compute_loss(
         self,

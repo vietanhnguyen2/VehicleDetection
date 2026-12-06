@@ -23,6 +23,8 @@ model:
   pretrained_backbone: false
   trainable_backbone_layers: null
   input_size: [540, 960]
+  min_size: 540
+  max_size: 960
   score_thresh: 0.05
   nms_thresh: 0.6
   detections_per_img: 100
