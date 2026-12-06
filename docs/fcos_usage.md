@@ -54,10 +54,11 @@ main([
 
 1. Dataset trả ảnh RGB `[0, 1]`, box XYXY và nhãn `0..3`.
 2. `Trainer.train_one_step()` gọi `FCOSDetector.compute_loss()`.
-3. `FCOSDetector` áp dụng `Normalize()` từ `data/transform.py`, sau đó
-   `batch_images` padding đáy/phải đến bội số 32. FCOS không resize ảnh; box và
-   vùng ignore giữ nguyên tọa độ theo ảnh gốc. Kích thước `input_size` không ép
-   ảnh thành một hình chữ nhật cố định.
+3. `FCOSDetector` áp dụng `Resize(min_size, max_size)` và `Normalize()` từ
+   `data/transform.py`, sau đó `batch_images` padding đáy/phải đến bội số 32.
+   Với cấu hình `min_size: 540, max_size: 960`, ảnh UA-DETRAC gốc `960×540` giữ
+   nguyên kích thước (`scale = 1.0`), còn ảnh ngoài lớn hơn hoặc nhỏ hơn sẽ được
+   resize giữ tỉ lệ rồi quy đổi tọa độ box về ảnh gốc khi `predict()`.
 4. FCOS trả raw predictions và features P3-P7.
 5. `TargetAssigner` chọn box hợp lệ có diện tích nhỏ nhất cho mỗi điểm,
    áp dụng regression ranges và center sampling nếu radius lớn hơn 0.
