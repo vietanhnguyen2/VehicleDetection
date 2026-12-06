@@ -217,6 +217,16 @@ mini_split.write_text(json.dumps({{
 }}), encoding="utf-8")
 ns["SPLIT_CONFIG_PATH"] = mini_split
 
+mini_base_cfg = work / "mini_fcos.yaml"
+mini_base_cfg.write_text(
+    ns["BASE_CONFIG_PATH"]
+    .read_text(encoding="utf-8")
+    .replace("min_size: 540", "min_size: 64")
+    .replace("max_size: 960", "max_size: 96"),
+    encoding="utf-8",
+)
+ns["BASE_CONFIG_PATH"] = mini_base_cfg
+
 # Configure fast 2-iteration CPU run exercising in-training eval + final best/last/test eval + infer.
 ns["SETTINGS"].update({{
     "data_root": str(ds_root),
