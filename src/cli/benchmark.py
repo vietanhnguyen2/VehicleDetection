@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Sequence
 
 from src.config import load_experiment_config
+from src.detectors import build_detector
 from src.evaluation import benchmark_detector, format_benchmark_markdown
-from src.models import build_detector
 
 
 def build_parser() -> argparse.ArgumentParser:

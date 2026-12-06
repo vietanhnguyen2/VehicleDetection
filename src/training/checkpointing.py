@@ -9,15 +9,41 @@ from __future__ import annotations
 
 import math
 import os
+import random
 import tempfile
 from numbers import Real
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 from torch import nn
 
 CHECKPOINT_FORMAT_VERSION = 1
+
+
+def _capture_rng_state() -> dict[str, Any]:
+    """Save random streams using types supported by weights_only loading."""
+    numpy_state = np.random.get_state()
+    return {
+        "python": random.getstate(),
+        "numpy": (numpy_state[0], numpy_state[1].tolist(), *numpy_state[2:]),
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else [],
+    }
+
+
+def _restore_rng_state(state: dict[str, Any]) -> None:
+    """Restore Python, NumPy, PyTorch, and available CUDA random streams."""
+    random.setstate(state["python"])
+    numpy_state = state["numpy"]
+    np.random.set_state(
+        (numpy_state[0], np.asarray(numpy_state[1], dtype=np.uint32), *numpy_state[2:])
+    )
+    torch.set_rng_state(state["torch"])
+    if state["cuda"] and torch.cuda.is_available():
+        for device, rng_state in enumerate(state["cuda"][: torch.cuda.device_count()]):
+            torch.cuda.set_rng_state(rng_state, device)
 
 
 def _atomic_save(payload: Any, path: str | Path) -> Path:
@@ -93,6 +119,7 @@ def save_checkpoint(
     validation_pending: bool = False,
     scheduler: Any = None,
     sampler: Any = None,
+    loader_generator: torch.Generator | None = None,
     scaler: Any = None,
     early_stopping: Any = None,
     metadata: dict[str, Any] | None = None,
@@ -112,6 +139,8 @@ def save_checkpoint(
         "scheduler_type": type(scheduler).__name__ if scheduler is not None else None,
         "progress": progress,
         "data_state": sampler.state_dict() if sampler is not None else None,
+        "rng_state": _capture_rng_state(),
+        "loader_rng_state": loader_generator.get_state() if loader_generator is not None else None,
         "scaler_state_dict": (
             scaler.state_dict() if scaler is not None and scaler.is_enabled() else None
         ),
@@ -129,6 +158,7 @@ def load_checkpoint(
     *,
     scheduler: Any = None,
     sampler: Any = None,
+    loader_generator: torch.Generator | None = None,
     scaler: Any = None,
     early_stopping: Any = None,
 ) -> dict[str, Any]:
@@ -191,6 +221,12 @@ def load_checkpoint(
     scaler_state = checkpoint.get("scaler_state_dict")
     if scaler_state and scaler is not None and scaler.is_enabled():
         scaler.load_state_dict(scaler_state)
+
+    # Older version-1 checkpoints did not store random streams.
+    if checkpoint.get("rng_state") is not None:
+        _restore_rng_state(checkpoint["rng_state"])
+    if checkpoint.get("loader_rng_state") is not None and loader_generator is not None:
+        loader_generator.set_state(checkpoint["loader_rng_state"])
 
     return {
         **progress,

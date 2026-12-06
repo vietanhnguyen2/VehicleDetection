@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Callable
 
 from src.config.model import ModelConfig
-from src.models.base import BaseDetectorAdapter
+from src.detectors.base import BaseDetectorAdapter
 
 DetectorFactory = Callable[[ModelConfig], BaseDetectorAdapter]
 

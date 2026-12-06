@@ -88,7 +88,7 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-12-03. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-04. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
@@ -98,7 +98,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
 - Đã hoàn tất audit/EDA, chốt quy tắc dữ liệu v1 (D1–D8) và `configs/ua_detrac_split.json`.
 - Đã xây khung code đa mô hình trong `src/` (`config`, `data` contracts + `dummy` loader,
-  `models` registry & adapters cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
+  `models` chứa kiến trúc, `detectors` chứa registry & detector cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
   `evaluation` hỗ trợ D4/D5/D6 & speed benchmarker, `inference`, `cli`) cùng `CONTRIBUTING.md`,
   `configs/experiments/*.yaml`, `docs/architecture_and_plan.md` và bộ test `tests/`.
 - Trên nhánh `feat/ua-detrac-dataloader`, phần 1–2 đã thêm package `src/data/ua_detrac/`
@@ -113,7 +113,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   Theo yêu cầu người dùng, agent kiểm tra bằng dữ liệu mẫu ở local; người dùng tự chạy dataset thật trên Kaggle/server.
   Người dùng đã duyệt toàn bộ phần data UA-DETRAC và yêu cầu chia commit theo chức năng (2026-12-03).
 - Transform dùng chung nằm trong **một file `src/data/transform.py`**, theo yêu cầu người dùng:
-  `Compose`, `ToTensor`, `Normalize`, `RandomHorizontalFlip`, `ColorJitter`, `GaussianBlur`, `RandomGrayscale`.
+  `Compose`, `ToTensor`, `Resize`, `Normalize`, `RandomHorizontalFlip`, `ColorJitter`, `GaussianBlur`, `RandomGrayscale`.
   Dataset/inference dùng chung `ToTensor`; augment chỉ bật cho train qua config và mặc định tắt.
   Dataset trả RGB `[0, 1]`; DETR/Torchvision gọi Normalize dùng chung ở đầu vào model để tránh normalize hai lần.
   Masking ignore chạy sau augment màu để giữ xám 0.5; raw XML metadata giữ nguyên.
@@ -123,6 +123,19 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
   Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
+- **FCOS (2026-12-03):** data/transform đã merge vào `dev` qua PR #2. Nhánh
+  `feat/fcos-from-scratch` bắt đầu từ `dev` mới nhất; người dùng duyệt làm kiến trúc trước.
+  `src/models/fcos/` đã có ResNet50, FPN, head và FCOS tái sử dụng từ code standalone của người dùng,
+  nhận `num_classes` rõ ràng, không phụ thuộc config VOC. Forward nhận tensor đã normalize/pad,
+  trả raw predictions và P3–P7. Theo review của người dùng, đã bỏ adapter FCOS Torchvision.
+  Ngày 2026-12-04 đã nối target assignment, loss và decode/NMS qua `FCOSDetector`
+  trong `src/detectors/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
+  Theo refactor đã duyệt, `models/fcos` chỉ chứa kiến trúc; loss/assignment ở
+  `training/fcos`, decode/postprocess ở `inference/fcos`, IoU/NMS/point geometry ở `ops`.
+  Base, registry và các adapter còn lại ở `detectors`; factory import từ `src.detectors`.
+  FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
+  YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
+  ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -370,10 +383,11 @@ Không tự bịa giá trị hyperparameter đã được duyệt, thời gian c
   `feat/<kebab-description>` (hoặc `fix/`, `refactor/`, `docs/`), PR target `dev`,
   commit theo `<commit_type>(<scope>): <message>`.
 - **Cấu trúc package:** `src` là top-level package (`tool.uv.package = false` trong `pyproject.toml`),
-  import tuyệt đối dạng `from src.models import build_detector` và chạy CLI bằng
+  import tuyệt đối dạng `from src.detectors import build_detector` và chạy CLI bằng
   `uv run python -m src.cli.<train|evaluate|benchmark|infer>`.
-- **Thêm model / biến thể mới:** kế thừa `BaseDetectorAdapter`, gắn `@register_detector("<name>")`,
-  import trong `src/models/__init__.py` và thêm YAML trong `configs/experiments/`.
+- **Thêm model / biến thể mới:** đặt kiến trúc trong `src/models/`, detector kế thừa
+  `BaseDetectorAdapter` trong `src/detectors/`, gắn `@register_detector("<name>")`,
+  import trong `src/detectors/__init__.py` và thêm YAML trong `configs/experiments/`.
 - Ưu tiên code dễ đọc, các bước chạy rõ ràng và cấu hình có thể thay đổi.
 - Ưu tiên config và script phục vụ experiments có thể tái lập; giao diện demo chỉ
   triển khai khi có yêu cầu hoặc cần thiết để kiểm tra kết quả.

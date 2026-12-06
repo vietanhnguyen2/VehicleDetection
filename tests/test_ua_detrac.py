@@ -437,6 +437,32 @@ def test_real_xml_batches_train_and_evaluate_through_shared_interfaces(ua_config
     assert 0 <= metrics["map"] <= 1
 
 
+def test_local_fcos_trains_and_validates_with_ua_detrac_samples(ua_config) -> None:
+    from src.config import ModelConfig
+    from src.evaluation import evaluate_detector
+    from src.training import build_training
+
+    ua_config.model = ModelConfig(
+        architecture="fcos", variant="resnet50_fpn", pretrained=False,
+        pretrained_backbone=False, min_size=48, max_size=80, score_thresh=1.0,
+    )
+    previous_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        trainer = build_training(ua_config)
+        losses = trainer.train_one_step()
+        assert losses is not None and isfinite(losses["total"])
+        assert losses["classification"] > 0 and losses["regression"] > 0
+        assert trainer.global_step == 1
+        metrics = evaluate_detector(
+            trainer.model, trainer.val_loader, trainer.evaluator, device="cpu", verbose=False,
+        )
+        assert metrics["num_images"] == 3
+        assert 0 <= metrics["map"] <= 1
+    finally:
+        torch.set_num_threads(previous_threads)
+
+
 @pytest.mark.parametrize("masked", [False, True])
 def test_preview_draws_boxes_and_train_masking(tmp_path: Path, masked: bool) -> None:
     from scripts.preview_ua_detrac import main

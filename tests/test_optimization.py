@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from src.config import ModelConfig, OptimizerConfig, SchedulerConfig, TrainingConfig
-from src.models import build_detector
+from src.detectors import build_detector
 from src.training import WarmupCosineLR, build_lr_scheduler, build_optimizer
 
 

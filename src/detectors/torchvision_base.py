@@ -22,7 +22,7 @@ from src.data.contracts import (
     validate_targets,
 )
 from src.data.transform import Normalize
-from src.models.base import BaseDetectorAdapter
+from src.detectors.base import BaseDetectorAdapter
 
 
 class TorchvisionDetectionAdapter(BaseDetectorAdapter):

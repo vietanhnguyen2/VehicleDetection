@@ -1,4 +1,4 @@
-"""Tests for MODEL_REGISTRY and all four detector family adapters + dummy adapter."""
+"""Tests for the registry and currently integrated detector adapters."""
 
 from __future__ import annotations
 
@@ -9,23 +9,38 @@ import torch
 from torch import nn
 
 from src.config import ModelConfig, OptimizerConfig
-from src.models import (
+from src.detectors import (
     MODEL_REGISTRY,
     DETRAdapter,
     YOLOAdapter,
     build_detector,
 )
-from src.models.detr import (
+from src.detectors.detr import (
     decode_detr_outputs,
     normalized_cxcywh_to_xyxy,
     xyxy_to_normalized_cxcywh,
 )
-from src.models.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
+from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
 
 
-def test_registry_contains_all_proposal_families() -> None:
+def test_registry_contains_integrated_detectors() -> None:
     names = set(MODEL_REGISTRY.names())
     assert {"dummy", "faster_rcnn", "fcos", "detr", "yolo"}.issubset(names)
+
+
+def test_registry_builds_local_fcos_detector() -> None:
+    from src.detectors.fcos import FCOSDetector
+    from src.models.fcos import FCOS
+
+    cfg = ModelConfig(
+        architecture="fcos",
+        variant="resnet50_fpn",
+        pretrained=False,
+        pretrained_backbone=False,
+    )
+    model = build_detector(cfg)
+    assert isinstance(model, FCOSDetector)
+    assert isinstance(model.network, FCOS)
 
 
 def test_dummy_adapter_train_backward_and_predict(sample_batch) -> None:
@@ -63,20 +78,13 @@ def test_dummy_adapter_train_backward_and_predict(sample_batch) -> None:
         assert bool(((pred.labels >= 0) & (pred.labels < cfg.num_classes)).all().item())
 
 
-@pytest.mark.parametrize(
-    "architecture,variant",
-    [
-        ("faster_rcnn", "mobilenet_v3_large_fpn"),
-        ("fcos", "resnet50_fpn"),
-    ],
-)
-def test_torchvision_adapters_offline_contract(architecture: str, variant: str, sample_batch) -> None:
-    """Exercise real Torchvision Faster R-CNN & FCOS adapters without downloading weights."""
+def test_faster_rcnn_adapter_offline_contract(sample_batch) -> None:
+    """Exercise the Faster R-CNN adapter without downloading weights."""
     pytest.importorskip("torchvision")
     images, targets = sample_batch
     cfg = ModelConfig(
-        architecture=architecture,
-        variant=variant,
+        architecture="faster_rcnn",
+        variant="mobilenet_v3_large_fpn",
         num_classes=4,
         pretrained=False,
         pretrained_backbone=False,

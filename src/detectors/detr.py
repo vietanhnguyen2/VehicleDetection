@@ -24,8 +24,8 @@ from src.data.contracts import (
     validate_targets,
 )
 from src.data.transform import Normalize
-from src.models.base import BaseDetectorAdapter
-from src.models.registry import register_detector
+from src.detectors.base import BaseDetectorAdapter
+from src.detectors.registry import register_detector
 
 
 def xyxy_to_normalized_cxcywh(boxes: Tensor, height: int, width: int) -> Tensor:

@@ -42,8 +42,12 @@ def _box_iou_matrix(boxes_a: Tensor, boxes_b: Tensor) -> Tensor:
     """Compute pairwise IoU [N, M] between two xyxy box tensors."""
     if boxes_a.numel() == 0 or boxes_b.numel() == 0:
         return torch.zeros((boxes_a.shape[0], boxes_b.shape[0]), dtype=torch.float32)
-    area_a = (boxes_a[:, 2] - boxes_a[:, 0]).clamp(min=0.0) * (boxes_a[:, 3] - boxes_a[:, 1]).clamp(min=0.0)
-    area_b = (boxes_b[:, 2] - boxes_b[:, 0]).clamp(min=0.0) * (boxes_b[:, 3] - boxes_b[:, 1]).clamp(min=0.0)
+    area_a = (boxes_a[:, 2] - boxes_a[:, 0]).clamp(min=0.0) * (boxes_a[:, 3] - boxes_a[:, 1]).clamp(
+        min=0.0
+    )
+    area_b = (boxes_b[:, 2] - boxes_b[:, 0]).clamp(min=0.0) * (boxes_b[:, 3] - boxes_b[:, 1]).clamp(
+        min=0.0
+    )
     lt = torch.maximum(boxes_a[:, None, :2], boxes_b[None, :, :2])
     rb = torch.minimum(boxes_a[:, None, 2:], boxes_b[None, :, 2:])
     wh = (rb - lt).clamp(min=0.0)
@@ -77,6 +81,7 @@ def _score_records_ignore_aware(
     iou_thresholds: Sequence[float],
     max_detections: int,
     gt_filter_fn: Callable[[dict[str, Any]], Tensor] | None = None,
+    pred_filter_fn: Callable[[dict[str, Any]], Tensor] | None = None,
 ) -> dict[str, Any]:
     """Compute ignore-aware COCO-101 AP/AR across classes and IoU thresholds.
 
@@ -92,76 +97,115 @@ def _score_records_ignore_aware(
     class_ar_by_thr = np.full((num_thrs, num_classes), -1.0, dtype=np.float64)
     class_gt_counts = [0] * num_classes
 
+    # Precompute subgroup masks once per record instead of repeating for every class.
+    eff_ignored_per_rec = [
+        (rec["gt_ignored"] | (~gt_filter_fn(rec))) if gt_filter_fn is not None else rec["gt_ignored"]
+        for rec in records
+    ]
+    pred_in_sub_per_rec = [
+        pred_filter_fn(rec) if pred_filter_fn is not None else None for rec in records
+    ]
+
     for cls_id in range(num_classes):
         total_gt = 0
-        per_thr_scores: list[list[float]] = [[] for _ in range(num_thrs)]
-        per_thr_tps: list[list[int]] = [[] for _ in range(num_thrs)]
-
-        for rec in records:
-            gt_boxes = rec["gt_boxes"]
-            gt_labels = rec["gt_labels"]
-            gt_ignored = rec["gt_ignored"]
-            cls_gt_mask = gt_labels == cls_id
-
-            if gt_filter_fn is not None:
-                in_subgroup = gt_filter_fn(rec)
-                # Keep all GT of this class; mark out-of-subgroup GT as ignored.
-                eff_ignored = gt_ignored | (~in_subgroup)
-            else:
-                eff_ignored = gt_ignored
-
-            c_gt_boxes = gt_boxes[cls_gt_mask]
+        per_rec_gt: list[tuple[Tensor, Tensor]] = []
+        for rec, eff_ignored in zip(records, eff_ignored_per_rec):
+            cls_gt_mask = rec["gt_labels"] == cls_id
+            c_gt_boxes = rec["gt_boxes"][cls_gt_mask]
             c_gt_ignored = eff_ignored[cls_gt_mask]
-            active_mask = ~c_gt_ignored
-            active_boxes = c_gt_boxes[active_mask]
+            active_boxes = c_gt_boxes[~c_gt_ignored]
             ignored_boxes = c_gt_boxes[c_gt_ignored]
             total_gt += int(active_boxes.shape[0])
-
-            pred_boxes = rec["pred_boxes"]
-            pred_scores = rec["pred_scores"]
-            pred_labels = rec["pred_labels"]
-            cls_pred_mask = pred_labels == cls_id
-            c_pred_boxes = pred_boxes[cls_pred_mask]
-            c_pred_scores = pred_scores[cls_pred_mask]
-
-            if len(c_pred_scores) == 0:
-                continue
-            order = c_pred_scores.argsort(descending=True)[:max_detections]
-            c_pred_boxes = c_pred_boxes[order]
-            c_pred_scores = c_pred_scores[order]
-
-            iou_active = _box_iou_matrix(c_pred_boxes, active_boxes)
-            iou_ignored = _box_iou_matrix(c_pred_boxes, ignored_boxes)
-
-            for t_idx, thr in enumerate(iou_thrs):
-                matched = torch.zeros((active_boxes.shape[0],), dtype=torch.bool)
-                for p_idx in range(c_pred_boxes.shape[0]):
-                    score = float(c_pred_scores[p_idx].item())
-                    best_iou = 0.0
-                    best_gt = -1
-                    if active_boxes.shape[0] > 0:
-                        row = iou_active[p_idx].clone()
-                        row[matched] = -1.0
-                        val, idx = row.max(dim=0)
-                        best_iou = float(val.item())
-                        best_gt = int(idx.item())
-                    if best_iou >= thr and best_gt >= 0:
-                        matched[best_gt] = True
-                        per_thr_scores[t_idx].append(score)
-                        per_thr_tps[t_idx].append(1)
-                    else:
-                        # Check ignored GT before penalizing as FP.
-                        ign_hit = (
-                            ignored_boxes.shape[0] > 0
-                            and float(iou_ignored[p_idx].max().item()) >= thr
-                        )
-                        if not ign_hit:
-                            per_thr_scores[t_idx].append(score)
-                            per_thr_tps[t_idx].append(0)
+            per_rec_gt.append((active_boxes, ignored_boxes))
 
         class_gt_counts[cls_id] = total_gt
         if total_gt == 0:
             continue
+
+        per_thr_scores: list[list[float]] = [[] for _ in range(num_thrs)]
+        per_thr_tps: list[list[int]] = [[] for _ in range(num_thrs)]
+
+        for rec, (active_boxes, ignored_boxes), pred_in_sub in zip(
+            records, per_rec_gt, pred_in_sub_per_rec
+        ):
+            cls_pred_mask = rec["pred_labels"] == cls_id
+            c_pred_scores = rec["pred_scores"][cls_pred_mask]
+            if len(c_pred_scores) == 0:
+                continue
+
+            c_pred_boxes = rec["pred_boxes"][cls_pred_mask]
+            c_pred_in_subgroup = (
+                pred_in_sub[cls_pred_mask]
+                if pred_in_sub is not None
+                else torch.ones(len(c_pred_scores), dtype=torch.bool)
+            )
+
+            order = c_pred_scores.argsort(descending=True, stable=True)[:max_detections]
+            c_pred_boxes = c_pred_boxes[order]
+            c_pred_scores = c_pred_scores[order]
+            c_pred_in_subgroup = c_pred_in_subgroup[order]
+
+            num_active = int(active_boxes.shape[0])
+            num_ignored = int(ignored_boxes.shape[0])
+
+            # Fast path: no GT of this class in the image; every in-subgroup pred is FP.
+            if num_active == 0 and num_ignored == 0:
+                fp_scores = c_pred_scores[c_pred_in_subgroup].tolist()
+                if fp_scores:
+                    fp_zeros = [0] * len(fp_scores)
+                    for t_idx in range(num_thrs):
+                        per_thr_scores[t_idx].extend(fp_scores)
+                        per_thr_tps[t_idx].extend(fp_zeros)
+                continue
+
+            max_ign_iou_tensor = (
+                _box_iou_matrix(c_pred_boxes, ignored_boxes).max(dim=1).values
+                if num_ignored > 0
+                else None
+            )
+
+            # Fast path: only ignored GT present; vectorize ignore-hit filtering per threshold.
+            if num_active == 0:
+                assert max_ign_iou_tensor is not None
+                max_ign_np = max_ign_iou_tensor.numpy()
+                scores_np = c_pred_scores.numpy()
+                in_sub_np = c_pred_in_subgroup.numpy()
+                for t_idx, thr in enumerate(iou_thrs):
+                    fp_scores = scores_np[(max_ign_np < thr) & in_sub_np].tolist()
+                    if fp_scores:
+                        per_thr_scores[t_idx].extend(fp_scores)
+                        per_thr_tps[t_idx].extend([0] * len(fp_scores))
+                continue
+
+            iou_active_rows = _box_iou_matrix(c_pred_boxes, active_boxes).tolist()
+            max_ign_iou = max_ign_iou_tensor.tolist() if max_ign_iou_tensor is not None else None
+            scores_list = c_pred_scores.tolist()
+            in_sub_list = c_pred_in_subgroup.tolist()
+
+            for t_idx, thr in enumerate(iou_thrs):
+                matched = [False] * num_active
+                matched_count = 0
+                thr_scores = per_thr_scores[t_idx]
+                thr_tps = per_thr_tps[t_idx]
+                for p_idx, score in enumerate(scores_list):
+                    if matched_count < num_active:
+                        best_iou = -1.0
+                        best_gt = -1
+                        for g_idx, val in enumerate(iou_active_rows[p_idx]):
+                            if not matched[g_idx] and val > best_iou:
+                                best_iou = val
+                                best_gt = g_idx
+                        if best_iou >= thr and best_gt >= 0:
+                            matched[best_gt] = True
+                            matched_count += 1
+                            thr_scores.append(score)
+                            thr_tps.append(1)
+                            continue
+                    # Check ignored GT before penalizing as FP.
+                    ign_hit = max_ign_iou is not None and max_ign_iou[p_idx] >= thr
+                    if not ign_hit and in_sub_list[p_idx]:
+                        thr_scores.append(score)
+                        thr_tps.append(0)
 
         for t_idx in range(num_thrs):
             scores_list = per_thr_scores[t_idx]
@@ -238,8 +282,10 @@ class DetectionEvaluator:
                 "backend='coco' requires `pycocotools`. Install with `uv sync --group train` "
                 "or use backend='simple'/'auto'."
             )
-        self.backend = "coco" if (backend == "auto" and HAS_PYCOCOTOOLS) else (
-            "simple" if backend == "auto" else backend
+        self.backend = (
+            "coco"
+            if (backend == "auto" and HAS_PYCOCOTOOLS)
+            else ("simple" if backend == "auto" else backend)
         )
         self.iou_thresholds = tuple(float(t) for t in iou_thresholds)
         self.apply_ignore_regions = bool(apply_ignore_regions)
@@ -262,7 +308,9 @@ class DetectionEvaluator:
         for pred, target in zip(predictions, targets):
             image_id = int(target["image_id"])
             if image_id in self._seen_image_ids:
-                raise ValueError(f"Duplicate image_id={image_id} in evaluation pass; call reset() first")
+                raise ValueError(
+                    f"Duplicate image_id={image_id} in evaluation pass; call reset() first"
+                )
             self._seen_image_ids.add(image_id)
 
             pred_cpu = pred.cpu()
@@ -388,17 +436,30 @@ class DetectionEvaluator:
             coco_eval = COCOeval(gt_coco, dt_coco, iouType="bbox")
             coco_eval.params.imgIds = sorted(self._seen_image_ids)
             coco_eval.params.iouThrs = np.asarray(self.iou_thresholds, dtype=np.float64)
-            coco_eval.params.maxDets = [1, 10, self.max_detections]
+            coco_eval.params.maxDets = [1, min(10, self.max_detections), self.max_detections]
             coco_eval.evaluate()
             coco_eval.accumulate()
-            coco_eval.summarize()
 
-        stats = [float(v) for v in coco_eval.stats]
+        # COCOeval.summarize() assumes maxDets=100 for AP; read accumulated values directly.
         precision = coco_eval.eval["precision"]  # [T, R, K, A, M]
+        recall = coco_eval.eval["recall"]  # [T, K, A, M]
         area_idx = coco_eval.params.areaRngLbl.index("all")
-        max_det_idx = coco_eval.params.maxDets.index(self.max_detections)
+        max_det_idx = -1
         iou_thrs = coco_eval.params.iouThrs
         at_50 = np.isclose(iou_thrs, 0.50)
+        at_75 = np.isclose(iou_thrs, 0.75)
+
+        def _mean_valid(values: np.ndarray) -> float:
+            valid = values[values >= 0]
+            return float(valid.mean()) if valid.size else -1.0
+
+        all_precision = precision[:, :, :, area_idx, max_det_idx]
+        size_ap = {
+            f"map_{name}": _mean_valid(
+                precision[:, :, :, coco_eval.params.areaRngLbl.index(name), max_det_idx]
+            )
+            for name in ("small", "medium", "large")
+        }
 
         per_class: dict[str, dict[str, Any]] = {}
         for k_idx, cat_id in enumerate(coco_eval.params.catIds):
@@ -414,13 +475,11 @@ class DetectionEvaluator:
             }
 
         return {
-            "map": stats[0],
-            "map_50": stats[1],
-            "map_75": stats[2],
-            "map_small": stats[3],
-            "map_medium": stats[4],
-            "map_large": stats[5],
-            "mar_100": stats[8],
+            "map": _mean_valid(all_precision),
+            "map_50": _mean_valid(all_precision[at_50]),
+            "map_75": _mean_valid(all_precision[at_75]),
+            **size_ap,
+            "mar_100": _mean_valid(recall[:, :, area_idx, max_det_idx]),
             "per_class": per_class,
         }
 
@@ -428,32 +487,42 @@ class DetectionEvaluator:
         """Compute COCO size, DETRAC size, and UA-DETRAC occlusion subgroup metrics."""
         subgroups: dict[str, dict[str, dict[str, Any]]] = {}
 
-        def _areas(rec: dict[str, Any]) -> Tensor:
-            boxes = rec["gt_boxes"]
-            return (boxes[:, 2] - boxes[:, 0]).clamp(min=0.0) * (boxes[:, 3] - boxes[:, 1]).clamp(min=0.0)
+        def _areas(boxes: Tensor) -> Tensor:
+            return (boxes[:, 2] - boxes[:, 0]).clamp(min=0.0) * (boxes[:, 3] - boxes[:, 1]).clamp(
+                min=0.0
+            )
 
         # 1. COCO size bins on original image coordinates (Decision D4 primary)
         size_coco_specs = {
-            "small": lambda rec: _areas(rec) < (32.0 * 32.0),
-            "medium": lambda rec: (_areas(rec) >= (32.0 * 32.0)) & (_areas(rec) < (96.0 * 96.0)),
-            "large": lambda rec: _areas(rec) >= (96.0 * 96.0),
+            "small": lambda area: area < (32.0 * 32.0),
+            "medium": lambda area: (area >= (32.0 * 32.0)) & (area < (96.0 * 96.0)),
+            "large": lambda area: area >= (96.0 * 96.0),
         }
         subgroups["size_coco"] = {
-            label: self._summarize_subgroup(fn) for label, fn in size_coco_specs.items()
+            label: self._summarize_subgroup(
+                lambda rec, f=fn: f(_areas(rec["gt_boxes"])),
+                lambda rec, f=fn: f(_areas(rec["pred_boxes"])),
+            )
+            for label, fn in size_coco_specs.items()
         }
 
         # 2. UA-DETRAC size bins on original image coordinates (Decision D4 secondary)
         size_detrac_specs = {
-            "small": lambda rec: _areas(rec).sqrt() < 50.0,
-            "medium": lambda rec: (_areas(rec).sqrt() >= 50.0) & (_areas(rec).sqrt() <= 150.0),
-            "large": lambda rec: _areas(rec).sqrt() > 150.0,
+            "small": lambda area: area.sqrt() < 50.0,
+            "medium": lambda area: (area.sqrt() >= 50.0) & (area.sqrt() <= 150.0),
+            "large": lambda area: area.sqrt() > 150.0,
         }
         subgroups["size_detrac"] = {
-            label: self._summarize_subgroup(fn) for label, fn in size_detrac_specs.items()
+            label: self._summarize_subgroup(
+                lambda rec, f=fn: f(_areas(rec["gt_boxes"])),
+                lambda rec, f=fn: f(_areas(rec["pred_boxes"])),
+            )
+            for label, fn in size_detrac_specs.items()
         }
 
         # 3. Occlusion level (Decision D5) when occlusion_ratio is supplied
         if any(rec["occlusion_ratio"] is not None for rec in self._records):
+
             def _occ_mask(rec: dict[str, Any], pred_fn: Callable[[Tensor], Tensor]) -> Tensor:
                 occ = rec["occlusion_ratio"]
                 if occ is None:
@@ -462,12 +531,15 @@ class DetectionEvaluator:
 
             subgroups["occlusion_level"] = {
                 "none": self._summarize_subgroup(lambda r: _occ_mask(r, lambda o: o <= 0.0)),
-                "partial": self._summarize_subgroup(lambda r: _occ_mask(r, lambda o: (o > 0.0) & (o <= 0.5))),
+                "partial": self._summarize_subgroup(
+                    lambda r: _occ_mask(r, lambda o: (o > 0.0) & (o <= 0.5))
+                ),
                 "heavy": self._summarize_subgroup(lambda r: _occ_mask(r, lambda o: o > 0.5)),
             }
 
         # 4. Occlusion source (vehicle vs background, Decision D5)
         if any(rec["occlusion_source"] is not None for rec in self._records):
+
             def _source_mask(rec: dict[str, Any], target_src: str) -> Tensor:
                 src = rec["occlusion_source"]
                 if src is None:
@@ -481,7 +553,11 @@ class DetectionEvaluator:
 
         return subgroups
 
-    def _summarize_subgroup(self, gt_filter_fn: Callable[[dict[str, Any]], Tensor]) -> dict[str, Any]:
+    def _summarize_subgroup(
+        self,
+        gt_filter_fn: Callable[[dict[str, Any]], Tensor],
+        pred_filter_fn: Callable[[dict[str, Any]], Tensor] | None = None,
+    ) -> dict[str, Any]:
         scored = _score_records_ignore_aware(
             self._records,
             num_classes=self.num_classes,
@@ -489,6 +565,7 @@ class DetectionEvaluator:
             iou_thresholds=self.iou_thresholds,
             max_detections=self.max_detections,
             gt_filter_fn=gt_filter_fn,
+            pred_filter_fn=pred_filter_fn,
         )
         return {
             "map": scored["map"],
@@ -527,6 +604,8 @@ class DetectionEvaluator:
 
         results["num_images"] = len(self._records)
         results["backend"] = self.backend
+        results["max_detections"] = self.max_detections
+        results["iou_thresholds"] = list(self.iou_thresholds)
         if subgroups:
             results["subgroups"] = subgroups
         return results
@@ -545,7 +624,7 @@ def format_evaluation_report(results: dict[str, Any], *, global_step: int | None
         f"  mAP @0.50        : {_fmt(results['map_50'])}",
         f"  mAP @0.75        : {_fmt(results['map_75'])}",
         f"  mAP small/med/lg : {_fmt(results['map_small'])} / {_fmt(results['map_medium'])} / {_fmt(results['map_large'])}",
-        f"  mAR @100         : {_fmt(results['mar_100'])}",
+        f"  mAR @{results.get('max_detections', 100):<11} : {_fmt(results['mar_100'])}",
     ]
 
     per_class = results.get("per_class", {})

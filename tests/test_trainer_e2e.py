@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import random
 from pathlib import Path
 
+import numpy as np
+import torch
 from PIL import Image
+from torch.utils.data import DataLoader, Dataset
 
+from src.data import detection_collate
 from src.inference import DetectorPredictor
 from src.training import build_training
 
@@ -46,7 +52,9 @@ def test_trainer_train_resume_artifacts_and_predictor(smoke_config) -> None:
     assert len(keys) == len(set(keys))
 
     # Verify DetectorPredictor loads weights and runs single image + sequence inference.
-    predictor = DetectorPredictor.from_config(smoke_config, weights_path=final_weights, device="cpu")
+    predictor = DetectorPredictor.from_config(
+        smoke_config, weights_path=final_weights, device="cpu"
+    )
     img = Image.new("RGB", (128, 128), color=(40, 80, 120))
     annotated, pred = predictor.predict_image(img, score_thresh=0.0)
     assert annotated.size == (128, 128)
@@ -82,3 +90,50 @@ def test_early_stopping_stops_training_early(smoke_config) -> None:
     trainer.train()
     assert trainer.stop_reason == "early_stopping"
     assert trainer.global_step == 6  # check 1 sets best, checks 2 & 3 trigger patience=2
+
+
+class RandomizedImages(Dataset):
+    """Exercise all three CPU random streams like training augmentation."""
+
+    def __init__(self, source):
+        self.source = source
+
+    def __len__(self):
+        return len(self.source)
+
+    def __getitem__(self, index):
+        image, target = self.source[index]
+        factor = (random.random() + float(np.random.rand()) + torch.rand(())) / 3
+        return image * factor, target
+
+
+def test_resume_matches_continuous_training_with_random_augmentation(smoke_config):
+    smoke_config.training.max_iterations = 8
+    smoke_config.training.early_stopping.patience = 0
+    smoke_config.training.logging.plot_file = None
+    smoke_config.loader.num_workers = 0
+
+    def make_trainer(name):
+        config = copy.deepcopy(smoke_config)
+        config.output_dir = str(Path(config.output_dir) / name)
+        trainer = build_training(config)
+        trainer.model.backbone.add_module("dropout", torch.nn.Dropout(0.3))
+        trainer.train_loader = DataLoader(
+            RandomizedImages(trainer.train_loader.dataset),
+            batch_sampler=trainer.batch_sampler,
+            generator=torch.Generator().manual_seed(config.seed),
+            collate_fn=detection_collate,
+        )
+        return trainer
+
+    continuous = make_trainer("continuous")
+    continuous.train()
+    interrupted = make_trainer("interrupted")
+    interrupted.train(max_iterations=3)
+    restored = make_trainer("interrupted")
+    restored.resume(Path(interrupted.config.output_dir) / "checkpoints" / "last_checkpoint.pth")
+    restored.train()
+    assert restored.global_step == continuous.global_step == 8
+    for key, value in continuous.model.state_dict().items():
+        torch.testing.assert_close(restored.model.state_dict()[key], value, rtol=0, atol=0)
+    assert restored.scheduler.state_dict() == continuous.scheduler.state_dict()

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 
 from src.config import ModelConfig, OptimizerConfig, SchedulerConfig, TrainingConfig
 from src.data import ResumableBatchSampler
-from src.models import build_detector
+from src.detectors import build_detector
 from src.training import (
     EarlyStopping,
     build_lr_scheduler,
@@ -82,3 +84,37 @@ def test_checkpoint_roundtrip_and_strict_validation(tmp_path: Path) -> None:
     model_c = build_detector(cfg)
     load_weights(model_c, weights_path)
     load_weights(model_c, ckpt_path)
+
+
+def test_checkpoint_restores_random_streams_and_loader_generator(tmp_path):
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.AdamW(model.parameters())
+    generator = torch.Generator().manual_seed(73)
+    path = tmp_path / "rng.pth"
+    save_checkpoint(model, optimizer, path, global_step=1, loader_generator=generator)
+    expected = (
+        random.random(),
+        np.random.rand(4),
+        torch.rand(4),
+        torch.rand(4, generator=generator),
+    )
+    random.seed(991)
+    np.random.seed(991)
+    torch.manual_seed(991)
+    generator.manual_seed(991)
+    load_checkpoint(model, optimizer, path, loader_generator=generator)
+    assert random.random() == expected[0]
+    np.testing.assert_array_equal(np.random.rand(4), expected[1])
+    assert torch.equal(torch.rand(4), expected[2])
+    assert torch.equal(torch.rand(4, generator=generator), expected[3])
+
+
+def test_old_checkpoint_without_rng_state_still_loads(tmp_path):
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    path = save_checkpoint(model, optimizer, tmp_path / "old.pth", global_step=3)
+    payload = torch.load(path, weights_only=True)
+    payload.pop("rng_state", None)
+    payload.pop("loader_rng_state", None)
+    torch.save(payload, path)
+    assert load_checkpoint(model, optimizer, path)["global_step"] == 3

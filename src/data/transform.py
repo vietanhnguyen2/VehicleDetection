@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from PIL import Image
 from torch import Tensor
+from torch.nn import functional as F
 
 from src.data.contracts import TargetDict
 
@@ -77,6 +78,52 @@ class ToTensor:
             raise ValueError("Tensor images must be uint8 or floating point")
 
         image = image.contiguous()
+        return image if target is None else (image, target)
+
+
+class Resize:
+    """Resize an image, boxes and ignore regions while keeping its aspect ratio."""
+
+    def __init__(self, min_size: int, max_size: int) -> None:
+        """Set the short-side target and long-side limit."""
+        if any(
+            isinstance(size, bool) or not isinstance(size, int) for size in (min_size, max_size)
+        ):
+            raise ValueError("resize sizes must be integers")
+        if min_size <= 0 or max_size < min_size:
+            raise ValueError("min_size must be positive and no greater than max_size")
+        self.min_size = min_size
+        self.max_size = max_size
+
+    def __call__(self, image: Tensor, target: TargetDict | None = None):
+        """Resize tensor images and matching XYXY fields; keep raw metadata."""
+        if (
+            not isinstance(image, Tensor)
+            or image.ndim != 3
+            or image.shape[0] != 3
+            or not image.is_floating_point()
+            or min(image.shape[-2:]) <= 0
+        ):
+            raise ValueError("Resize expects a floating-point [3, H, W] tensor")
+        height, width = image.shape[-2:]
+        scale = min(self.min_size / min(height, width), self.max_size / max(height, width))
+        new_height, new_width = max(1, int(height * scale)), max(1, int(width * scale))
+        if (new_height, new_width) != (height, width):
+            image = F.interpolate(
+                image[None],
+                size=(new_height, new_width),
+                mode="bilinear",
+                align_corners=False,
+            )[0]
+
+        if target is not None:
+            target = dict(target)
+            for key in ("boxes", "ignored_regions"):
+                if key in target:
+                    boxes = target[key]
+                    factors = boxes.new_tensor([new_width / width, new_height / height] * 2)
+                    target[key] = boxes * factors
+
         return image if target is None else (image, target)
 
 
