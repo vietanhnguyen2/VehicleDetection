@@ -130,10 +130,15 @@ def plot_loss_history(
     output_path: str | Path | None = None,
     smoothing_window: int = 5,
 ):
-    """Plot arbitrary model loss curves recorded in `training_history.jsonl`."""
-    import matplotlib.pyplot as plt
+    """Plot training losses, learning rates, and validation metrics from JSONL history."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
 
-    if isinstance(smoothing_window, bool) or not isinstance(smoothing_window, int) or smoothing_window <= 0:
+    if (
+        isinstance(smoothing_window, bool)
+        or not isinstance(smoothing_window, int)
+        or smoothing_window <= 0
+    ):
         raise ValueError("smoothing_window must be a positive integer")
     rows = [
         json.loads(line)
@@ -151,10 +156,26 @@ def plot_loss_history(
         {key for row in train_rows for key in row["losses"]},
         key=lambda name: (name != "total", name),
     )
+    validation_rows = sorted(
+        (row for row in rows if row["event"] == "validation" and row.get("metrics")),
+        key=lambda row: row["global_step"],
+    )
+    metric_keys = sorted(
+        {
+            key
+            for row in validation_rows
+            for key, value in row["metrics"].items()
+            if value is not None and math.isfinite(value) and value >= 0
+        }
+    )
+    rate_rows = [row for row in train_rows if row.get("learning_rates")]
+    panel_count = len(loss_keys) + bool(metric_keys) + bool(rate_rows)
     steps = [row["global_step"] for row in train_rows]
-    ncols = min(2, len(loss_keys))
-    nrows = math.ceil(len(loss_keys) / ncols)
-    figure, axes = plt.subplots(nrows, ncols, figsize=(6 * ncols, 3.8 * nrows), sharex=True)
+    ncols = min(2, panel_count)
+    nrows = math.ceil(panel_count / ncols)
+    figure = Figure(figsize=(6 * ncols, 3.8 * nrows))
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(nrows, ncols, sharex=True)
     axes_list = list(axes.flat) if hasattr(axes, "flat") else [axes]
 
     for axis, key in zip(axes_list, loss_keys):
@@ -170,7 +191,44 @@ def plot_loss_history(
         axis.set_ylabel("Loss")
         axis.grid(alpha=0.25)
         axis.legend()
-    for unused in axes_list[len(loss_keys) :]:
+    next_panel = len(loss_keys)
+    if metric_keys:
+        axis = axes_list[next_panel]
+        next_panel += 1
+        for key in metric_keys:
+            values = [
+                (row["global_step"], row["metrics"].get(key))
+                for row in validation_rows
+                if row["metrics"].get(key) is not None and row["metrics"][key] >= 0
+            ]
+            axis.plot(
+                [step for step, _ in values], [value for _, value in values], marker="o", label=key
+            )
+        axis.set_title("Validation metrics")
+        axis.set_xlabel("Global iteration")
+        axis.set_ylabel("AP / AR")
+        axis.set_ylim(0, 1.05)
+        axis.grid(alpha=0.25)
+        axis.legend()
+    if rate_rows:
+        axis = axes_list[next_panel]
+        for group_index in range(max(len(row["learning_rates"]) for row in rate_rows)):
+            values = [
+                (row["global_step"], row["learning_rates"][group_index])
+                for row in rate_rows
+                if group_index < len(row["learning_rates"])
+            ]
+            axis.plot(
+                [step for step, _ in values],
+                [value for _, value in values],
+                label=f"Group {group_index}",
+            )
+        axis.set_title("Learning rate")
+        axis.set_xlabel("Global iteration")
+        axis.set_ylabel("Learning rate")
+        axis.grid(alpha=0.25)
+        axis.legend()
+    for unused in axes_list[panel_count:]:
         unused.set_visible(False)
 
     figure.tight_layout()

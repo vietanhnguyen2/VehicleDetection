@@ -17,8 +17,8 @@ import numpy as np
 import torch
 
 from src.config.experiment import ExperimentConfig
+from src.detectors.base import BaseDetectorAdapter
 from src.evaluation.evaluator import preserve_evaluation_state
-from src.models.base import BaseDetectorAdapter
 
 
 def _device_label(device: torch.device) -> str:

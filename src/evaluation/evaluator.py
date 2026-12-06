@@ -12,8 +12,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
+from src.detectors.base import BaseDetectorAdapter
 from src.evaluation.metrics import DetectionEvaluator, format_evaluation_report
-from src.models.base import BaseDetectorAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -60,26 +60,56 @@ def evaluate_detector(
     target_device = torch.device(device) if device is not None else model.device
     evaluator.reset()
     started = time.perf_counter()
+    active_log = log if log is not None else logger
+    try:
+        total_batches: int | None = len(val_loader)
+    except TypeError:
+        total_batches = None
+    progress_interval = max(1, total_batches // 4) if total_batches and total_batches >= 8 else 0
+
+    if verbose and progress_interval > 0:
+        active_log.info(
+            "Eval start | batches=%d | device=%s",
+            total_batches,
+            target_device,
+        )
 
     with preserve_evaluation_state(model, getattr(val_loader, "generator", None)), torch.inference_mode():
         num_images = 0
-        for images, targets in val_loader:
+        for batch_idx, (images, targets) in enumerate(val_loader, start=1):
             if len(images) != len(targets):
                 raise ValueError("images and targets must contain the same number of samples")
             images_on_device = [img.to(target_device) for img in images]
             predictions = model.predict(images_on_device, score_thresh=score_thresh)
             evaluator.update(predictions, targets)
             num_images += len(targets)
+            if (
+                verbose
+                and progress_interval > 0
+                and (batch_idx % progress_interval == 0 or batch_idx == total_batches)
+            ):
+                elapsed = max(time.perf_counter() - started, 1e-6)
+                active_log.info(
+                    "Eval progress | batch=%d/%d | images=%d | %.1f img/s",
+                    batch_idx,
+                    total_batches,
+                    num_images,
+                    num_images / elapsed,
+                )
 
     if num_images == 0:
         raise ValueError("Evaluation DataLoader yielded zero images")
+
+    if verbose and progress_interval > 0:
+        active_log.info(
+            "Eval inference done | images=%d | %.1fs | computing metrics...",
+            num_images,
+            time.perf_counter() - started,
+        )
 
     results = evaluator.compute()
     results["eval_seconds"] = round(time.perf_counter() - started, 4)
     if verbose:
         report = format_evaluation_report(results, global_step=global_step)
-        if log is not None:
-            log.info("\n%s", report)
-        else:
-            logger.info("\n%s", report)
+        active_log.info("\n%s", report)
     return results

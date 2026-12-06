@@ -6,9 +6,9 @@ import logging
 
 from src.config.experiment import ExperimentConfig
 from src.data.registry import DataLoaderBundle, build_dataloaders
+from src.detectors.base import BaseDetectorAdapter
+from src.detectors.registry import build_detector
 from src.evaluation.metrics import DetectionEvaluator
-from src.models.base import BaseDetectorAdapter
-from src.models.registry import build_detector
 from src.training.observability import seed_everything
 from src.training.trainer import Trainer
 

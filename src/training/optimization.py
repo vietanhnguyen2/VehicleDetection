@@ -7,7 +7,7 @@ import math
 import torch
 
 from src.config.training import OptimizerConfig, TrainingConfig
-from src.models.base import BaseDetectorAdapter
+from src.detectors.base import BaseDetectorAdapter
 
 
 class WarmupCosineLR(torch.optim.lr_scheduler.LRScheduler):

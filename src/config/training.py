@@ -103,10 +103,11 @@ class CheckpointConfig:
 
 @dataclass
 class LoggingConfig:
-    """Training log, JSONL history, and startup timing report settings."""
+    """Training log, JSONL history, curves, and startup timing settings."""
 
     log_interval: int = 50
     history_file: str | None = "training_history.jsonl"
+    plot_file: str | None = "training_curves.png"
     timing_file: str | None = "training_timing.json"
     timing_iters: int = 50
 

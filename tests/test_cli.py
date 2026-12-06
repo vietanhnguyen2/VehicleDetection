@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from src.cli import benchmark as cli_benchmark
@@ -12,7 +13,9 @@ from src.cli import evaluate as cli_evaluate
 from src.cli import infer as cli_infer
 from src.cli import train as cli_train
 
-SMOKE_YAML = str(Path(__file__).resolve().parent.parent / "configs" / "experiments" / "smoke_dummy.yaml")
+SMOKE_YAML = str(
+    Path(__file__).resolve().parent.parent / "configs" / "experiments" / "smoke_dummy.yaml"
+)
 
 
 def test_cli_train_eval_benchmark_and_infer_smoke(tmp_path: Path) -> None:
@@ -109,3 +112,45 @@ def test_cli_train_eval_benchmark_and_infer_smoke(tmp_path: Path) -> None:
         == 0
     )
     assert img_out.is_file()
+
+
+def test_evaluate_saves_default_json_and_text_report(tmp_path):
+    from src.config import ModelConfig
+    from src.detectors import build_detector
+    from src.training import save_weights
+
+    weights = save_weights(
+        build_detector(ModelConfig(architecture="dummy")), tmp_path / "weights.pth"
+    )
+    assert (
+        cli_evaluate.main(
+            [
+                "--config",
+                SMOKE_YAML,
+                "--weights",
+                str(weights),
+                "--device",
+                "cpu",
+                "--override",
+                f"output_dir={tmp_path.as_posix()}/evaluation",
+                "--override",
+                "data.image_size=[96, 96]",
+            ]
+        )
+        == 0
+    )
+    result_path = tmp_path / "evaluation" / "eval_val.json"
+    results = json.loads(result_path.read_text(encoding="utf-8"))
+    assert results["split"] == "val"
+    assert results["weights"] == str(weights)
+    assert results["num_images"] == 6
+    assert "per_class" in results
+    report = result_path.with_suffix(".report.txt").read_text(encoding="utf-8")
+    assert "mAP @[0.50:0.95]" in report and "car" in report
+
+
+@pytest.mark.parametrize("score", ["nan", "-0.1", "1.1"])
+def test_evaluate_rejects_invalid_threshold_before_loading_config(score):
+    with pytest.raises(SystemExit) as error:
+        cli_evaluate.main(["--config", "missing.yaml", "--score-thresh", score])
+    assert error.value.code == 2
