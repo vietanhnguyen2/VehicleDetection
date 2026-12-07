@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from torch import Tensor, nn
 
-from src.models.fcos.fpn import FPN
+from src.models.backbones.fpn import FPN
+from src.models.backbones.resnet50 import ResNet50
 from src.models.fcos.head import FCOSHead
-from src.models.fcos.resnet50 import ResNet50
 
 
 class FCOS(nn.Module):

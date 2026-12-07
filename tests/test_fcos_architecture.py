@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 import torch
 
+from src.models.backbones.resnet50 import ResNet50
 from src.models.fcos import FCOS
 from src.models.fcos.head import FCOSHead
-from src.models.fcos.resnet50 import ResNet50
 
 
 @pytest.fixture(autouse=True)

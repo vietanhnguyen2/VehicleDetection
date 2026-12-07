@@ -12,8 +12,8 @@ from src.config import ExperimentConfig, save_experiment_config
 from src.data.transform import ToTensor
 from src.detectors import build_detector
 from src.inference import DetectorPredictor
+from src.models.backbones.resnet50 import ResNet50
 from src.models.fcos import FCOS
-from src.models.fcos.resnet50 import ResNet50
 from src.training.checkpointing import save_checkpoint, save_weights
 
 
