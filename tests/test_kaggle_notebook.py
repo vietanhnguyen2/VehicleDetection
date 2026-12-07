@@ -124,28 +124,23 @@ from PIL import Image
 matplotlib.use("Agg")
 torch.set_num_threads(1)
 
-# Provide lightweight IPython shims if running outside a Jupyter/Kaggle environment.
-if "IPython" not in sys.modules:
-    try:
-        import IPython  # noqa: F401
-    except ImportError:
-        ip_mod = types.ModuleType("IPython")
-        ip_mod.version_info = (8, 30)
-        ip_mod.get_ipython = lambda: None
-        core_mod = types.ModuleType("IPython.core")
-        magic_mod = types.ModuleType("IPython.core.magic")
-        registered_magics = {{}}
-        def _register_cell_magic(fn):
-            registered_magics[fn.__name__] = fn
-            return fn
-        magic_mod.register_cell_magic = _register_cell_magic
-        display_mod = types.ModuleType("IPython.display")
-        display_mod.Image = lambda filename=None: f"<Image:{{filename}}>"
-        display_mod.display = lambda obj: None
-        sys.modules["IPython"] = ip_mod
-        sys.modules["IPython.core"] = core_mod
-        sys.modules["IPython.core.magic"] = magic_mod
-        sys.modules["IPython.display"] = display_mod
+# This subprocess has no IPython shell, even if the package is installed.
+try:
+    import IPython.core.magic as magic_mod
+except ImportError:
+    ip_mod = types.ModuleType("IPython")
+    ip_mod.version_info = (8, 30)
+    ip_mod.get_ipython = lambda: None
+    core_mod = types.ModuleType("IPython.core")
+    magic_mod = types.ModuleType("IPython.core.magic")
+    display_mod = types.ModuleType("IPython.display")
+    display_mod.Image = lambda filename=None: f"<Image:{{filename}}>"
+    display_mod.display = lambda obj: None
+    sys.modules["IPython"] = ip_mod
+    sys.modules["IPython.core"] = core_mod
+    sys.modules["IPython.core.magic"] = magic_mod
+    sys.modules["IPython.display"] = display_mod
+magic_mod.register_cell_magic = lambda fn: fn
 
 nb = json.loads(Path({str(NOTEBOOK_PATH)!r}).read_text(encoding="utf-8"))
 ns = {{}}
