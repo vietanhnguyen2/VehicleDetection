@@ -14,7 +14,7 @@ from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import LOCAL_DETR_VARIANT
+from src.detectors.detr import LOCAL_DETR_VARIANTS
 from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 
@@ -90,7 +90,7 @@ class DetectorPredictor:
         target_device = torch.device(device or config.resolve_device())
         model_config = config.model
         is_local_detr = (
-            model_config.architecture == "detr" and model_config.variant.lower() == LOCAL_DETR_VARIANT
+            model_config.architecture == "detr" and model_config.variant.lower() in LOCAL_DETR_VARIANTS
         )
         if weights_path is not None and (model_config.architecture == "fcos" or is_local_detr):
             # Local weights already include the backbone; skip ImageNet loading.

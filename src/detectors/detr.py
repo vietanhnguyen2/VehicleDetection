@@ -27,7 +27,8 @@ from src.data.transform import Normalize
 from src.detectors.base import BaseDetectorAdapter
 from src.detectors.registry import register_detector
 
-LOCAL_DETR_VARIANT = "resnet50"
+DC5_DETR_VARIANT = "resnet50_dc5"
+LOCAL_DETR_VARIANTS = frozenset({"resnet50", DC5_DETR_VARIANT})
 
 
 def xyxy_to_normalized_cxcywh(boxes: Tensor, height: int, width: int) -> Tensor:
@@ -287,6 +288,7 @@ class DETRDetector(BaseDetectorAdapter):
             num_classes=self.num_classes,
             pretrained_backbone=model_config.pretrained_backbone,
             trainable_backbone_layers=3 if trainable is None else trainable,
+            dilate_last_stage=model_config.variant.lower() == DC5_DETR_VARIANT,
             num_queries=int(extra.get("num_queries", 100)),
             hidden_dim=int(extra.get("hidden_dim", 256)),
             num_heads=int(extra.get("num_heads", 8)),
@@ -346,6 +348,6 @@ class DETRDetector(BaseDetectorAdapter):
 
 @register_detector("detr")
 def build_detr(model_config: ModelConfig) -> BaseDetectorAdapter:
-    if model_config.variant.lower() == LOCAL_DETR_VARIANT:
+    if model_config.variant.lower() in LOCAL_DETR_VARIANTS:
         return DETRDetector(model_config)
     return DETRAdapter(model_config)

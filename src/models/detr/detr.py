@@ -43,6 +43,7 @@ class DETR(nn.Module):
         *,
         pretrained_backbone: bool = False,
         trainable_backbone_layers: int = 3,
+        dilate_last_stage: bool = False,
         num_queries: int = 100,
         hidden_dim: int = 256,
         num_heads: int = 8,
@@ -60,7 +61,9 @@ class DETR(nn.Module):
 
         self.hidden_dim = hidden_dim
         self.aux_loss = aux_loss
-        self.backbone = ResNet50(pretrained=pretrained_backbone)
+        self.backbone = ResNet50(
+            pretrained=pretrained_backbone, dilate_last_stage=dilate_last_stage,
+        )
         stages = ("layer4", "layer3", "layer2", "layer1", "conv1")
         for name in stages[trainable_backbone_layers:]:
             getattr(self.backbone, name).requires_grad_(False)
