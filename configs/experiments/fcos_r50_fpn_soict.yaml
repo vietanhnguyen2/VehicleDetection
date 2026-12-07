@@ -1,0 +1,101 @@
+# Baseline 2 (SOICT Hackathon 2024): From-scratch FCOS with ResNet50-FPN.
+# Dataset: SOICT_Hackathon_Data (Roboflow COCO export, 4,804 train / 1,407 valid / 681 test, 1280x720).
+# Classes: [car, motorbike, tourist bus, truck] (motorbike accounts for ~66% of instances).
+experiment_id: exp02_fcos_r50_fpn_soict
+run_name: fcos_r50_fpn_soict_baseline
+seed: 42
+device: auto
+output_dir: outputs/exp02_fcos_r50_fpn_soict
+tags:
+  - baseline
+  - one-stage
+  - anchor-free
+  - fcos
+  - soict
+
+model:
+  architecture: fcos
+  variant: resnet50_fpn
+  num_classes: 4
+  class_names: [car, motorbike, tourist bus, truck]
+  pretrained: false
+  pretrained_backbone: true
+  trainable_backbone_layers: null
+  input_size: [720, 1280]
+  min_size: 720
+  max_size: 1280
+  score_thresh: 0.05
+  nms_thresh: 0.6
+  detections_per_img: 100
+  extra:
+    prior_probability: 0.01
+    focal_alpha: 0.25
+    focal_gamma: 2.0
+    center_sampling_radius: 1.5
+    topk_candidates: 1000
+    min_box_size: 0.0
+
+data:
+  dataset: soict
+  root: SOICT_Hackathon_Data
+  split_config: ""
+  train_stride: 1
+  val_stride: 1
+  test_stride: 1
+  mask_ignored_on_train: false
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 15000
+  amp_enabled: true
+  validation_interval: 1500
+  optimizer:
+    name: sgd
+    lr: 0.005
+    momentum: 0.9
+    weight_decay: 0.0001
+    grad_clip_norm: 10.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.6
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 1500
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    plot_file: training_curves.png
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: false
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [720, 1280]
+  include_postprocess: true
