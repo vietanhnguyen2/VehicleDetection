@@ -90,7 +90,9 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
 
 
 def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
+    assert SETTINGS["dataset"] == "ua_detrac"
     assert SETTINGS["data_root"] == "/kaggle/input/datasets/bratjay/ua-detrac-orig"
+    assert SETTINGS["soict_data_root"] == "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco"
     assert SETTINGS["output_dir"] == "/kaggle/working/outputs/exp02_fcos_r50_fpn"
     assert SETTINGS["num_workers"] == 0
     assert SETTINGS["max_iterations"] == 15000
