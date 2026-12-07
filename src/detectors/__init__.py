@@ -4,7 +4,7 @@ Importing this package registers all built-in architectures:
   - `dummy`       : tiny pure-PyTorch detector for zero-download smoke tests
   - `faster_rcnn` : Torchvision Faster R-CNN (R50-FPN / R50-FPN-v2 / MobileNetV3-FPN)
   - `fcos`        : local from-scratch FCOS (R50-FPN)
-  - `detr`        : HuggingFace DETR / Deformable DETR / RT-DETR
+  - `detr`        : local DETR (R50) and Hugging Face DETR-family references
   - `yolo`        : Ultralytics YOLOv8 / YOLO11
 
 To add a new model or ablation variant, implement `BaseDetectorAdapter`, decorate
@@ -12,7 +12,7 @@ with `@register_detector("<name>")`, and import its module here.
 """
 
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import DETRAdapter
+from src.detectors.detr import DETRAdapter, DETRDetector
 from src.detectors.dummy import DummyDetectorAdapter
 from src.detectors.faster_rcnn import FasterRCNNAdapter
 from src.detectors.fcos import FCOSDetector
@@ -23,6 +23,7 @@ from src.detectors.yolo import YOLOAdapter
 __all__ = [
     "BaseDetectorAdapter",
     "DETRAdapter",
+    "DETRDetector",
     "DummyDetectorAdapter",
     "FCOSDetector",
     "FasterRCNNAdapter",

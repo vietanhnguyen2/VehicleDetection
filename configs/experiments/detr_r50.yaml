@@ -1,13 +1,10 @@
-# Baseline 3: End-to-end Transformer detector (Deformable DETR / RT-DETR / DETR via HuggingFace).
-# Swap `model.variant` to compare DETR family members without code changes:
-#   - "SenseTime/deformable-detr" (multi-scale, stronger on small vehicles)
-#   - "PekingU/rtdetr_r50vd"      (real-time hybrid encoder)
-#   - "facebook/detr-resnet-50"   (classic DETR reference)
+# Baseline 3: Original DETR with the local ResNet-50 backbone.
+# ImageNet backbone initialization is optional (model.pretrained_backbone).
 experiment_id: exp03_detr_r50
-run_name: deformable_detr_r50_baseline
+run_name: detr_resnet50_baseline
 seed: 42
 device: auto
-output_dir: outputs/exp03_detr_r50
+output_dir: outputs/exp03_detr_resnet50
 tags:
   - baseline
   - transformer
@@ -15,16 +12,16 @@ tags:
 
 model:
   architecture: detr
-  variant: SenseTime/deformable-detr
+  variant: resnet50
   num_classes: 4
   class_names: [car, bus, van, others]
-  pretrained: true
+  pretrained: false
   pretrained_backbone: true
+  trainable_backbone_layers: 3
   input_size: [540, 960]
   min_size: 540
   max_size: 960
   score_thresh: 0.05
-  nms_thresh: 0.6
   detections_per_img: 100
   extra:
     backbone_param_keywords: [backbone]
