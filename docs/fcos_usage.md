@@ -9,7 +9,8 @@ gọi trực tiếp kiến trúc `FCOS` để nối với trainer/evaluator dùn
 
 | Vị trí | Tác dụng |
 | --- | --- |
-| `src/models/fcos/` | ResNet50, FPN, head và forward trả dự đoán thô |
+| `src/models/fcos/` | Head FCOS và forward trả dự đoán thô |
+| `src/models/backbones/` | ResNet50 và FPN, dùng chung với RetinaNet |
 | `src/training/fcos/` | Target assignment và loss FCOS |
 | `src/inference/fcos/postprocess.py` | Decode, lọc score/top-k, clip và trả tọa độ ảnh gốc |
 | `src/detectors/` | Interface chung, registry và ghép các bước train/predict |

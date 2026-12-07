@@ -93,6 +93,9 @@ uv run python -m src.cli.train --config configs/experiments/smoke_dummy.yaml
 FCOS dùng kiến trúc trong `src/models/fcos/`, loss trong `src/training/fcos/`,
 postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/fcos.py`.
 Xem [hướng dẫn FCOS](docs/fcos_usage.md) để train UA-DETRAC.
+RetinaNet tự viết dùng chung ResNet50/FPN trong `src/models/backbones/`; xem
+[hướng dẫn RetinaNet](docs/retinanet_usage.md). Notebook Kaggle standalone được
+sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|all`.
 
 ```bash
 uv run python -m src.cli.train \

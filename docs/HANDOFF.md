@@ -12,7 +12,9 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 - **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS chỉ Normalize rồi padding theo batch, không resize ảnh. Vì thế box và vùng ignore giữ nguyên tọa độ ảnh gốc.
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
+- **RetinaNet (nhánh `feat/retinanet-from-scratch`, PR vào `dev`):** baseline bổ sung; model, anchor, matcher, loss, postprocess, detector, config UA-DETRAC/SOICT và notebook `notebooks/train_retinanet_kaggle.ipynb` đã xong và kiểm chứng trên CPU; chờ review rồi chạy Kaggle. Xem `docs/retinanet_usage.md`.
 - **Việc tiếp theo:**
+  0. Review PR RetinaNet, chạy `smoke_test` rồi train thật trên Kaggle (UA-DETRAC và SOICT).
   1. Người dùng review phần tích hợp train/predict FCOS và chạy thử dữ liệu thật trên Kaggle/server.
   2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
 - **Đã được người dùng duyệt:** commit/push kiến trúc, tiếp tục train/predict, refactor toàn bộ theo cách tách chức năng, kiểm chứng cuối và tách commit theo ý nghĩa tại local (chưa yêu cầu push/PR).
@@ -82,6 +84,14 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-07 (RetinaNet — triển khai và kiểm chứng CPU, chờ review)
+- Người dùng phụ trách train RetinaNet trên Kaggle (UA-DETRAC `bratjay/ua-detrac-orig` và SOICT `phamduccuong05/soict-hackathon-coco`), mỗi model một notebook, đổi dataset qua `SETTINGS`. Người dùng duyệt 4 quyết định: (1) chuyển ResNet50/FPN sang `src/models/backbones/`; (2) smooth L1 mặc định, đổi được sang L1/GIoU; (3) recipe train giữ y FCOS, anchor mặc định theo paper; (4) tổng quát builder notebook.
+- Người dùng xác nhận RetinaNet là baseline bổ sung, không thay kiến trúc nào trong proposal; yêu cầu chia commit theo chức năng, push và mở PR vào `dev`.
+- Thêm `src/ops/losses.py` (focal loss dùng chung với FCOS, GIoU XYXY) và `detectors/resnet_fpn.py` (resize/normalize/pad và đóng băng stage/BN dùng chung). FCOS chỉ đổi đường import và lớp cha; toàn bộ test FCOS pass.
+- `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`; `build_fcos_kaggle_notebook.py` giữ lại làm wrapper. Notebook FCOS build lại: mọi cell ngoài module nhúng giống hệt bản trước.
+- Đối chiếu Torchvision 0.29.2 (chỉ trong test): anchor khớp tuyệt đối; box coder, matcher, focal loss, L1/smooth L1/GIoU loss (batch 1) và postprocess khớp. Khác biệt có chủ đích: stride danh nghĩa cho P6/P7, chuẩn hóa loss theo batch, β smooth L1 = 1/9 (Torchvision β=1.0), bỏ box diện tích 0 sau clip.
+- Kiểm tra: 238 test pass, 1 skip có sẵn (thiếu dữ liệu SOICT local), gồm chạy notebook RetinaNet/FCOS ở môi trường cô lập; `ruff check src tests scripts` và `git diff --check` pass; CLI train 4 iteration trên dữ liệu giả. Dùng venv tạm torch 2.15.0+cpu vì `uv sync` bản CUDA quá chậm. Chưa chạy dữ liệu thật, GPU/AMP hay đánh giá hội tụ.
 
 ### 2026-12-05 (FCOS — verify cuối và tách commit theo chức năng)
 - Rà soát cuối toàn bộ working tree trên nhánh `feat/fcos-from-scratch`: toàn bộ 193 test CPU pass, `ruff check` trên `src`, `tests` và scripts pass, `uv pip check` và đối chiếu `requirements.txt` với `uv export` khớp chính xác, `scripts/verify_fcos_reference.py` pass cả 9 nhóm kiểm tra (`rtol=0`, `atol=0`), không còn import cũ `src.models.*` ngoài kiến trúc FCOS.
