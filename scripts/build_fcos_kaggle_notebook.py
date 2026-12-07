@@ -222,6 +222,7 @@ def build_default_settings() -> dict:
     return {
         "dataset": "ua_detrac",  # "ua_detrac" or "soict"
         "data_root": "/kaggle/input/datasets/bratjay/ua-detrac-orig",
+        "soict_data_root": "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco",
         "output_dir": "/kaggle/working/outputs/exp02_fcos_r50_fpn",
         "run_name": "fcos_r50_fpn_kaggle",
         "smoke_test": False,
@@ -244,18 +245,19 @@ def build_default_settings() -> dict:
         "num_workers": 0,
         # Model & optimization
         "pretrained_backbone": True,
-        "trainable_backbone_layers": None,
+        "trainable_backbone_layers": 3,
+        "freeze_backbone_bn": True,
         "lr": 0.005,
         "warmup_iters": 500,
         "amp_enabled": True,
         "early_stopping_patience": 5,
-        # Train-only augmentation (disabled by default to match fcos_r50_fpn.yaml)
+        # Train-only augmentation
         "augment_enabled": True,
-        "horizontal_flip_prob": 0.0,
-        "color_jitter_prob": 1.0,
-        "brightness": 0.0,
-        "contrast": 0.0,
-        "saturation": 0.0,
+        "horizontal_flip_prob": 0.5,
+        "color_jitter_prob": 0.8,
+        "brightness": 0.2,
+        "contrast": 0.2,
+        "saturation": 0.2,
         "blur_prob": 0.0,
         "grayscale_prob": 0.0,
         # Post-training evaluation & visual inspection
@@ -322,9 +324,22 @@ def resolve_ua_detrac_root(configured_root, search_base: Path = Path("/kaggle/in
     )
 
 
+DEFAULT_UA_DETRAC_ROOT = "/kaggle/input/datasets/bratjay/ua-detrac-orig"
+DEFAULT_SOICT_ROOT = "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco"
+
+
 def resolve_kaggle_soict_root(configured_root, search_base: Path = Path("/kaggle/input")) -> Path:
     if configured_root is not None:
         return resolve_soict_root(configured_root)
+    for candidate in (
+        search_base / "datasets" / "phamduccuong05" / "soict-hackathon-coco",
+        search_base / "soict-hackathon-coco",
+        search_base,
+    ):
+        try:
+            return resolve_soict_root(candidate)
+        except FileNotFoundError:
+            pass
     if search_base.is_dir():
         queue = [(search_base, 0)]
         while queue:
@@ -339,8 +354,8 @@ def resolve_kaggle_soict_root(configured_root, search_base: Path = Path("/kaggle
                 if child.is_dir():
                     queue.append((child, depth + 1))
     raise FileNotFoundError(
-        "Could not locate SOICT COCO dataset under /kaggle/input. Attach your uploaded "
-        "SOICT_Hackathon_Data dataset or set SETTINGS['data_root'] explicitly."
+        "Could not locate SOICT COCO dataset under /kaggle/input. Attach dataset "
+        "'phamduccuong05/soict-hackathon-coco' or set SETTINGS['soict_data_root'] explicitly."
     )
 
 
@@ -399,6 +414,7 @@ def build_overrides(
         "model.pretrained=false",
         f"model.pretrained_backbone={fmt_override(bool(settings['pretrained_backbone']))}",
         f"model.trainable_backbone_layers={fmt_override(settings['trainable_backbone_layers'])}",
+        f"model.extra.freeze_backbone_bn={fmt_override(bool(settings.get('freeze_backbone_bn', False)))}",
         f"training.max_iterations={max_iters}",
         f"training.validation_interval={val_interval}",
         f"training.amp_enabled={fmt_override(bool(settings['amp_enabled']))}",
@@ -423,7 +439,10 @@ if DATASET_NAME == "ua_detrac":
     ACTIVE_SPLIT_CONFIG = SPLIT_CONFIG_PATH
 elif DATASET_NAME == "soict":
     BASE_CONFIG_PATH = CONFIG_PATHS["configs/experiments/fcos_r50_fpn_soict.yaml"]
-    DATASET_ROOT = resolve_kaggle_soict_root(SETTINGS.get("data_root"))
+    configured_soict = SETTINGS.get("data_root")
+    if configured_soict == DEFAULT_UA_DETRAC_ROOT:
+        configured_soict = SETTINGS.get("soict_data_root", DEFAULT_SOICT_ROOT)
+    DATASET_ROOT = resolve_kaggle_soict_root(configured_soict)
     ACTIVE_SPLIT_CONFIG = None
 else:
     raise ValueError(f"Unsupported SETTINGS['dataset']={DATASET_NAME!r}; use 'ua_detrac' or 'soict'.")
@@ -852,10 +871,14 @@ def build_notebook(project_root: str | Path, output_path: str | Path | None = No
                 ## Cấu hình thí nghiệm (`SETTINGS`)
                 Chỉnh mọi tham số tại đây trước khi chạy:
                 - `dataset`: chọn `"ua_detrac"` hoặc `"soict"` (SOICT Hackathon 2024 Roboflow COCO).
-                - `data_root`: đường dẫn dataset trên Kaggle (mặc định UA-DETRAC `/kaggle/input/datasets/bratjay/ua-detrac-orig`; khi đổi sang `"soict"`, đặt `data_root` trỏ tới thư mục dataset SOICT vừa upload hoặc để `None` để tự dò trong `/kaggle/input`, và đổi `train_stride`/`val_stride`/`test_stride` thành `1`).
+                - `data_root`: đường dẫn dataset UA-DETRAC trên Kaggle (mặc định `/kaggle/input/datasets/bratjay/ua-detrac-orig`).
+                - `soict_data_root`: đường dẫn dataset SOICT trên Kaggle (mặc định `/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco`; khi đổi `dataset` sang `"soict"`, notebook tự dùng đường dẫn này và bạn nhớ đổi `train_stride`/`val_stride`/`test_stride` thành `1`).
                 - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài `15,000` iterations.
                 - `num_workers`: giữ `0` để tương thích với module nhúng trong bộ nhớ và bảo đảm resume RNG chính xác.
                 - `pretrained_backbone`: mặc định `True` (nạp ImageNet V1 cho backbone ResNet50 tự viết; đặt `False` nếu muốn train backbone từ khởi tạo ngẫu nhiên).
+                - `trainable_backbone_layers`: mặc định `3` (đóng băng `conv1`, `bn1`, `layer1`; chỉ train `layer2`, `layer3`, `layer4`).
+                - `freeze_backbone_bn`: mặc định `True` (đóng băng toàn bộ `BatchNorm2d` trong ResNet50 — cả weight/bias lẫn running mean/var — để ổn định khi train với `batch_size=4`).
+                - `augment_enabled`: mặc định bật `RandomHorizontalFlip (0.5)` và `ColorJitter (brightness/contrast/saturation=0.2, p=0.8)` chỉ áp dụng trên tập `train`.
                 - `resume`: truyền đường dẫn `last_checkpoint.pth` từ phiên Kaggle trước nếu muốn train nối tiếp.
                 - `test_stride`: mặc định `10` (đủ 40 video test & 4 thời tiết ≈ 5,634 ảnh); đổi thành `1` khi chạy đánh giá holdout 56,167 ảnh cuối cùng cho paper.
                 - `run_test_eval`: mặc định `True` (tự động eval `best_weights.pth` trên 40 video test ở `test_stride=10` sau khi xong `val`; đặt `False` nếu chỉ muốn eval `val`).
