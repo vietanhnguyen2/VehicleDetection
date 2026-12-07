@@ -51,6 +51,8 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
     expected_modules = {
         "src",
         "src.config.experiment",
+        "src.data.soict.dataset",
+        "src.data.soict.dataloader",
         "src.data.ua_detrac.dataset",
         "src.data.ua_detrac.dataloader",
         "src.models.fcos.fcos",
@@ -88,7 +90,9 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
 
 
 def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
+    assert SETTINGS["dataset"] == "ua_detrac"
     assert SETTINGS["data_root"] == "/kaggle/input/datasets/bratjay/ua-detrac-orig"
+    assert SETTINGS["soict_data_root"] == "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco"
     assert SETTINGS["output_dir"] == "/kaggle/working/outputs/exp02_fcos_r50_fpn"
     assert SETTINGS["num_workers"] == 0
     assert SETTINGS["max_iterations"] == 15000
@@ -96,6 +100,10 @@ def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
     assert SETTINGS["checkpoint_interval"] == 1500
     assert SETTINGS["test_stride"] == 10
     assert SETTINGS["pretrained_backbone"] is True
+    assert SETTINGS["trainable_backbone_layers"] == 3
+    assert SETTINGS["freeze_backbone_bn"] is True
+    assert SETTINGS["augment_enabled"] is True
+    assert SETTINGS["horizontal_flip_prob"] == 0.5
     assert SETTINGS["smoke_test"] is False
     assert SETTINGS["run_test_eval"] is True
     assert SETTINGS["resume"] is None

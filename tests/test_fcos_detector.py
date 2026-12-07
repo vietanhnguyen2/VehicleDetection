@@ -97,6 +97,64 @@ def test_frozen_backbone_stages_keep_batch_norm_statistics_fixed():
     assert model.network.backbone.layer2[0].conv1.weight.requires_grad
 
 
+def test_freeze_backbone_bn_freezes_all_backbone_batch_norms_even_in_trainable_stages():
+    model = build_detector(
+        model_config(trainable_backbone_layers=3, extra={"freeze_backbone_bn": True})
+    ).train()
+
+    # Frozen stem/layer1 remain frozen, while layer2..4 convs stay trainable.
+    assert not model.network.backbone.conv1.weight.requires_grad
+    assert not model.network.backbone.layer1[0].conv1.weight.requires_grad
+    assert model.network.backbone.layer2[0].conv1.weight.requires_grad
+    assert model.network.backbone.layer4[0].conv1.weight.requires_grad
+
+    # Every BatchNorm2d across the entire backbone (including layer2..4) must be frozen & eval.
+    bn_modules = [
+        module
+        for module in model.network.backbone.modules()
+        if isinstance(module, torch.nn.modules.batchnorm._BatchNorm)
+    ]
+    assert len(bn_modules) > 0
+    layer2_bn = model.network.backbone.layer2[0].bn1
+    mean_before = layer2_bn.running_mean.detach().clone()
+    var_before = layer2_bn.running_var.detach().clone()
+    weight_before = layer2_bn.weight.detach().clone()
+    for bn in bn_modules:
+        assert not bn.training
+        assert not bn.weight.requires_grad
+        assert not bn.bias.requires_grad
+
+    # Running a full training step + optimizer step must update layer2 conv, NOT layer2 BN.
+    layer2_conv = model.network.backbone.layer2[0].conv1.weight
+    conv_before = layer2_conv.detach().clone()
+    from src.config import OptimizerConfig
+
+    param_groups = model.get_param_groups(OptimizerConfig(name="sgd", lr=0.01))
+    optimizer = torch.optim.SGD(param_groups, lr=0.01)
+    images = [torch.rand(3, 48, 64)]
+    targets = [
+        {
+            "boxes": torch.tensor([[8.0, 8.0, 40.0, 36.0]]),
+            "labels": torch.tensor([1]),
+            "image_id": 1,
+            "original_size": (48, 64),
+        }
+    ]
+    out = model.compute_loss(images, targets)
+    out.total_loss.backward()
+    optimizer.step()
+
+    assert not torch.equal(layer2_conv.detach(), conv_before)
+    torch.testing.assert_close(layer2_bn.running_mean, mean_before)
+    torch.testing.assert_close(layer2_bn.running_var, var_before)
+    torch.testing.assert_close(layer2_bn.weight, weight_before)
+
+    # predict() must also preserve frozen BN eval mode afterward.
+    model.predict(images, score_thresh=0.5)
+    assert all(not bn.training for bn in bn_modules)
+    assert model.network.backbone.layer2[0].conv1.training
+
+
 def test_preprocessing_resizes_normalizes_once_and_pads():
     model = build_detector(model_config(min_size=32, max_size=48))
     captured = []
