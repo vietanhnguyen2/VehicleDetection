@@ -94,8 +94,8 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
   truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
 - Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
-  Ngày 2026-11-23 người dùng chốt **chỉ dùng UA-DETRAC**, không thêm dataset khác
-  (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
+  Ngày 2026-12-07 người dùng chốt hoàn tất luồng và thí nghiệm trên **UA-DETRAC trước**,
+  sau đó mới chuyển sang dataset khác. Xem `docs/HANDOFF.md` để biết các quyết định trước đó.
 - Đã hoàn tất audit/EDA, chốt quy tắc dữ liệu v1 (D1–D8) và `configs/ua_detrac_split.json`.
 - Đã xây khung code đa mô hình trong `src/` (`config`, `data` contracts + `dummy` loader,
   `models` chứa kiến trúc, `detectors` chứa registry & detector cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
@@ -119,7 +119,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   Masking ignore chạy sau augment màu để giữ xám 0.5; raw XML metadata giữ nguyên.
   `data.augment_enabled` tắt/bật toàn bộ augment; từng phương pháp có xác suất riêng (`0` là tắt).
   Theo yêu cầu người dùng, không thêm random resize, Gaussian noise hoặc crop.
-- Chưa chạy train/benchmark chính thức trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
+- Chưa hoàn tất benchmark đa mô hình trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
   Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
@@ -136,6 +136,12 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
+- **DETR (2026-12-07):** biến thể `resnet50` trong `configs/experiments/detr_r50.yaml`
+  dùng DETR gốc tự viết với trainer và evaluator chung. Kiến trúc nằm trong
+  `src/models/detr/`, Hungarian matching và loss nằm trong `src/training/detr.py`.
+  Đã kiểm tra train, resume, evaluate và infer trên fixture UA-DETRAC bằng CPU.
+  Loader UA-DETRAC nhận cấu trúc phẳng trên lab2 và cấu trúc lồng trên Kaggle.
+  Lượt baseline trên UA-DETRAC thật dừng sớm ở bước 12.000 với mAP validation cao nhất 0,0103%. Xem `docs/HANDOFF.md`.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -171,7 +177,7 @@ quan đến một phần nhỏ. Kiểm tra repo và yêu cầu mới nhất trư
 | Phạm vi nghiệm thu | Mức độ tích hợp/demo, tiêu chí nghiệm thu và deliverables cho các mục tiêu đã có trong proposal |
 | Bối cảnh giao thông | Việt Nam hay bối cảnh khác; giao lộ nào; góc camera cố định hay di động |
 | Lớp phương tiện | Danh sách lớp và quy tắc nhãn; có xe máy hay không |
-| Dữ liệu | Dataset: **đã chốt chỉ dùng UA-DETRAC** (2026-11-23) và **quy tắc dữ liệu v1 (D1–D8)**: xem `docs/dataset.md` mục "Quyết định dữ liệu v1" và `configs/ua_detrac_split.json`. Còn mở: stride train chính thức (5 hay 10) theo ngân sách GPU, độ phân giải đầu vào |
+| Dữ liệu | **Hoàn tất UA-DETRAC trước** (2026-12-07), theo **quy tắc dữ liệu v1 (D1–D8)** trong `docs/dataset.md` và `configs/ua_detrac_split.json`. Còn mở: stride train chính thức (5 hay 10) theo ngân sách GPU, độ phân giải đầu vào |
 | Mô hình | Phiên bản, backbone, kích thước và pretrained checkpoint cho mỗi kiến trúc |
 | Phần cứng | Máy train: lab2 (3× RTX 3090 dùng chung, chỉ dùng card trống). Còn mở: máy chạy demo, ngân sách GPU-giờ |
 | Real-time | FPS/latency mục tiêu, độ phân giải đầu vào và số luồng video |

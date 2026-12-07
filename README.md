@@ -5,9 +5,8 @@
 Khung nghiên cứu và huấn luyện đa mô hình cho bài toán phát hiện phương tiện giao thông theo thời gian thực trên video (so sánh **Faster R-CNN**, **FCOS**, **DETR**, **YOLO** về độ chính xác, tốc độ suy luận và hiệu quả tính toán; làm nền tảng cho phân tích lỗi & cải tiến xe nhỏ / xe bị che khuất).
 
 **Hướng triển khai đã chốt (2026-12-03):** tự viết cả bốn kiến trúc model từ đầu.
-Các adapter Torchvision, Hugging Face và Ultralytics hiện có chỉ là khung tích hợp ban đầu;
-FCOS tự viết đã nối với DataLoader UA-DETRAC, trainer, evaluator và inference ảnh/frame.
-Faster R-CNN, DETR và YOLO tự triển khai sẽ được bổ sung ở các bước tiếp theo.
+FCOS và DETR gốc tự viết đã nối với DataLoader UA-DETRAC, trainer, evaluator và inference ảnh/frame.
+Các adapter thư viện còn dùng cho Faster R-CNN, YOLO và các cấu hình tham chiếu của DETR.
 
 ## Tài liệu chính
 
@@ -36,7 +35,7 @@ VehicleDetection/
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, dataset registry
-│   ├── models/                      # Kiến trúc mạng: backbone, FPN, head và forward FCOS
+│   ├── models/                      # Kiến trúc FCOS và DETR tự viết
 │   ├── detectors/                   # Base, registry và ghép model với train/predict
 │   ├── ops/                         # Point grids, IoU và NMS dùng chung
 │   ├── training/                    # Trainer chung; fcos/ chứa target assignment và loss
@@ -54,7 +53,7 @@ Dự án quản lý môi trường bằng [`uv`](https://docs.astral.sh/uv/):
 # 1. Cài đặt cơ bản + công cụ dev (pytest, ruff)
 uv sync --group dev
 
-# 2. Cài thêm stack huấn luyện PyTorch / Torchvision / pycocotools
+# 2. Cài stack huấn luyện, gồm SciPy để giải Hungarian matching cho DETR
 uv sync --group dev --group train
 
 # 3. Cài thêm tùy theo họ mô hình cần chạy
@@ -63,7 +62,7 @@ uv sync --group train --group yolo   # Ultralytics YOLOv8 / YOLO11
 uv sync --group eda                  # Notebook EDA UA-DETRAC
 ```
 
-Với FCOS, dùng `uv sync --locked --group train --group dev`. `pyproject.toml`
+Với FCOS hoặc DETR tự viết, dùng `uv sync --locked --group train --group dev`. `pyproject.toml`
 là nguồn khai báo dependency; `uv.lock` chốt phiên bản. `requirements.txt` được
 xuất từ lock, gồm stack train/evaluate/inference cho FCOS và không gồm các nhóm
 `dev`, `eda`, `detr`, `yolo`.
@@ -105,7 +104,17 @@ uv run python -m src.cli.train \
   --max-iterations 4
 ```
 
-### 3. Tiếp tục huấn luyện (resume), đánh giá, benchmark tốc độ và suy luận
+### 3. DETR gốc trên UA-DETRAC
+
+Dùng `configs/experiments/detr_r50.yaml` với các lệnh `train`, `evaluate`, `infer`
+và `benchmark` bên dưới. Config dùng ResNet-50 khởi tạo từ ImageNet. Để chạy thử
+offline, đặt `model.pretrained_backbone=false`. Khi resume và khi chưa cache
+ImageNet, cũng có thể đặt override này vì checkpoint đã chứa backbone.
+`data.root` nhận cả cấu trúc thư mục phẳng và cấu trúc lồng cùng tên của Kaggle.
+Để thử DETR-R50-DC5 ở độ phân giải ảnh gốc, thêm
+`--override model.variant=resnet50_dc5`. Biến thể này dùng C5 stride 16.
+
+### 4. Tiếp tục huấn luyện (resume), đánh giá, benchmark tốc độ và suy luận
 
 ```bash
 # Resume từ last_checkpoint.pth
@@ -132,7 +141,7 @@ uv run python -m src.cli.infer \
   --output outputs/pred.jpg
 ```
 
-### 4. Kiểm tra chất lượng code
+### 5. Kiểm tra chất lượng code
 
 ```bash
 uv run ruff check src tests
