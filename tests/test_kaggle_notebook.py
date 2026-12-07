@@ -51,6 +51,8 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
     expected_modules = {
         "src",
         "src.config.experiment",
+        "src.data.soict.dataset",
+        "src.data.soict.dataloader",
         "src.data.ua_detrac.dataset",
         "src.data.ua_detrac.dataloader",
         "src.models.fcos.fcos",
