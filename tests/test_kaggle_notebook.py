@@ -100,6 +100,10 @@ def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
     assert SETTINGS["checkpoint_interval"] == 1500
     assert SETTINGS["test_stride"] == 10
     assert SETTINGS["pretrained_backbone"] is True
+    assert SETTINGS["trainable_backbone_layers"] == 3
+    assert SETTINGS["freeze_backbone_bn"] is True
+    assert SETTINGS["augment_enabled"] is True
+    assert SETTINGS["horizontal_flip_prob"] == 0.5
     assert SETTINGS["smoke_test"] is False
     assert SETTINGS["run_test_eval"] is True
     assert SETTINGS["resume"] is None

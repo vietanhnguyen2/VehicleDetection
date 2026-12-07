@@ -20,7 +20,7 @@ model:
   class_names: [car, motorbike, tourist bus, truck]
   pretrained: false
   pretrained_backbone: true
-  trainable_backbone_layers: null
+  trainable_backbone_layers: 3
   input_size: [720, 1280]
   min_size: 720
   max_size: 1280
@@ -34,6 +34,7 @@ model:
     center_sampling_radius: 1.5
     topk_candidates: 1000
     min_box_size: 0.0
+    freeze_backbone_bn: true
 
 data:
   dataset: soict
@@ -43,6 +44,14 @@ data:
   val_stride: 1
   test_stride: 1
   mask_ignored_on_train: false
+  augment_enabled: true
+  horizontal_flip_prob: 0.5
+  color_jitter_prob: 0.8
+  brightness: 0.2
+  contrast: 0.2
+  saturation: 0.2
+  blur_prob: 0.0
+  grayscale_prob: 0.0
 
 loader:
   train_batch_size: 4
