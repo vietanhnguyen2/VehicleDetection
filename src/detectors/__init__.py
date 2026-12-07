@@ -17,6 +17,7 @@ from src.detectors.dummy import DummyDetectorAdapter
 from src.detectors.faster_rcnn import FasterRCNNAdapter
 from src.detectors.fcos import FCOSDetector
 from src.detectors.registry import MODEL_REGISTRY, ModelRegistry, build_detector, register_detector
+from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.yolo import YOLOAdapter
 
@@ -28,6 +29,7 @@ __all__ = [
     "FasterRCNNAdapter",
     "MODEL_REGISTRY",
     "ModelRegistry",
+    "ResNetFPNDetector",
     "TorchvisionDetectionAdapter",
     "YOLOAdapter",
     "build_detector",
