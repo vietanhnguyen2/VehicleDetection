@@ -73,13 +73,26 @@ class FCOSDetector(BaseDetectorAdapter):
         )
         for name in self._frozen_stages:
             getattr(self.network.backbone, name).requires_grad_(False)
+
+        freeze_bn = extra.get("freeze_backbone_bn", False)
+        if not isinstance(freeze_bn, bool):
+            raise ValueError("model.extra.freeze_backbone_bn must be a boolean")
+        self._freeze_backbone_bn = freeze_bn
+        if self._freeze_backbone_bn:
+            for module in self.network.backbone.modules():
+                if isinstance(module, torch.nn.modules.batchnorm._BatchNorm):
+                    module.requires_grad_(False)
         self.train(self.training)
 
     def train(self, mode: bool = True):
-        """Set model mode while keeping frozen backbone statistics fixed."""
+        """Set model mode while keeping frozen backbone stages and BN statistics fixed."""
         super().train(mode)
         for name in self._frozen_stages:
             getattr(self.network.backbone, name).eval()
+        if self._freeze_backbone_bn:
+            for module in self.network.backbone.modules():
+                if isinstance(module, torch.nn.modules.batchnorm._BatchNorm):
+                    module.eval()
         return self
 
     def _prepare_images(self, images, targets=None):
