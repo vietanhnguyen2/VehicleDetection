@@ -77,6 +77,32 @@ def build_optimizer(
             lr=optimizer_config.lr,
             weight_decay=optimizer_config.weight_decay,
         )
+    if name == "musgd":
+        from ultralytics.optim.muon import MuSGD
+
+        groups = []
+        for group in param_groups:
+            options = {key: value for key, value in group.items() if key != "params"}
+            hybrid, plain = [], []
+            for param in group["params"]:
+                if param.requires_grad:
+                    (hybrid if param.ndim in (2, 4) else plain).append(param)
+
+            if hybrid:
+                groups.append({**options, "params": hybrid, "use_muon": True})
+            if plain:
+                groups.append({**options, "params": plain, "use_muon": False})
+
+        return MuSGD(
+            groups,
+            lr=optimizer_config.lr,
+            momentum=optimizer_config.momentum,
+            weight_decay=optimizer_config.weight_decay,
+            nesterov=False,
+            muon=0.2,
+            sgd=1.0,
+        )
+    
     raise ValueError(f"Unsupported optimizer {optimizer_config.name!r}; use 'sgd' or 'adamw'")
 
 
