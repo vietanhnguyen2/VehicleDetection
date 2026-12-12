@@ -1,6 +1,8 @@
 import torch
 from torch import nn
-from .blocks import ConV, C3k2
+
+from .blocks import C3k2, ConV
+
 
 # Neck Architecture
 class Neck(nn.Module):

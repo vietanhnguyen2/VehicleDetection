@@ -1,5 +1,5 @@
 experiment_id: yolo26m_ua_detrac
-run_name: fcos_r50_fpn_baseline
+run_name: yolo26m_musgd_progloss
 seed: 42
 device: auto
 output_dir: outputs/yolo26m_ua_detrac
@@ -7,7 +7,7 @@ tags:
 - baseline
 - one-stage
 - anchor-free
-- fcos
+- yolo26m
 model:
   architecture: yolo26m
   variant: m
@@ -17,7 +17,9 @@ model:
   - bus
   - van
   - others
-  score_thresh: 0.05
+  pretrained: false
+  pretrained_backbone: false
+  score_thresh: 0.25
 data:
   dataset: ua_detrac
   root: data/raw/UA-DETRAC
@@ -39,7 +41,7 @@ training:
   amp_enabled: true
   validation_interval: 1500
   optimizer:
-    name: sgd
+    name: musgd
     lr: 0.005
     momentum: 0.9
     weight_decay: 0.0001
@@ -67,6 +69,7 @@ training:
     timing_file: training_timing.json
     timing_iters: 50
 evaluation:
+  score_thresh: 0.001
   backend: auto
   apply_ignore_regions: true
   ignore_overlap_thresh: 0.5

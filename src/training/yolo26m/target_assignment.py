@@ -1,5 +1,7 @@
 import torch
+
 from src.models.yolo26m.geometry import complete_iou
+
 
 def candidate_mask(points, gt_boxes, min_side=16.0, eps=1e-9):
     """Return a [num_boxes, num_points] mask for one image.

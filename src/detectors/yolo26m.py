@@ -1,12 +1,13 @@
 import torch
 import torch.nn.functional as F
 
+from src.data.contracts import DetectionPrediction
 from src.detectors.base import BaseDetectorAdapter, TrainStepOutput
+from src.detectors.registry import register_detector
+from src.models.yolo26m.geometry import decode_boxes, make_points
 from src.models.yolo26m.yolo26m import YOLO26m
 from src.training.yolo26m.loss import yolo26m_loss
-from src.data.contracts import DetectionPrediction
-from src.models.yolo26m.geometry import decode_boxes, make_points
-from src.detectors.registry import register_detector
+
 
 @register_detector('yolo26m')
 class YOLO26mAdapter(BaseDetectorAdapter):
@@ -14,6 +15,11 @@ class YOLO26mAdapter(BaseDetectorAdapter):
         super().__init__(model_config)
         self.model = YOLO26m(num_classes=self.num_classes)
         self.one_to_many_weight = 0.8
+
+    def set_training_progress(self, completed_steps: int, max_iterations: int) -> None:
+        """Linearly shift loss weight from O2M to O2O across successful updates."""
+        progress = min(completed_steps / max(max_iterations - 1, 1), 1.0)
+        self.one_to_many_weight = 0.1 + 0.7 * (1.0 - progress)
 
     def _prepare_images(self, images):
         """Stack RGB float images after padding on the right and bottom."""
@@ -39,7 +45,14 @@ class YOLO26mAdapter(BaseDetectorAdapter):
         )
         losses = {f'{branch}/{name}': value
                   for branch, terms in parts.items() for name, value in terms.items()}
-        return TrainStepOutput(total_loss=total, losses=losses)
+        return TrainStepOutput(
+            total_loss=total,
+            losses=losses,
+            metrics={
+                "one2many_weight": self.one_to_many_weight,
+                "one2one_weight": 1.0 - self.one_to_many_weight,
+            },
+        )
 
     @torch.inference_mode()
     def predict(self, images, *, score_thresh=None):

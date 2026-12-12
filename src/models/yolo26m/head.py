@@ -1,8 +1,11 @@
-import torch
 import math
-from torch import nn
 from copy import deepcopy
+
+import torch
+from torch import nn
+
 from .blocks import ConV
+
 
 # Head Architecture
 class PredictionBranch(nn.Module):

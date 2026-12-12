@@ -1,8 +1,9 @@
 import torch
 import torch.nn.functional as F
-from src.models.yolo26m.geometry import complete_iou
+
 from src.models.yolo26m.geometry import complete_iou, decode_boxes, make_points
 from src.training.yolo26m.target_assignment import assign_targets
+
 
 def classification_loss(class_logits, target_scores):
     """Compute BCE over all points and classes in one prediction branch.

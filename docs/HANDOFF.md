@@ -83,6 +83,10 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-12 (YOLO26m trên nhánh `feat/yolo26m-from-scratch`)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) dùng MuSGD, ProgLoss theo bước cập nhật thành công, BatchNorm mới và ngưỡng confidence riêng cho đánh giá (0.001) và suy luận (0.25). Giữ giới hạn 100 detection/ảnh.
+- Kiểm tra bằng dữ liệu mẫu trên CPU gồm hai bước MuSGD, lưu và nạp lại checkpoint giữa hai bước, đánh giá và suy luận. Cấu hình mới cần chạy riêng trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md).
+
 ### 2026-12-05 (FCOS — verify cuối và tách commit theo chức năng)
 - Rà soát cuối toàn bộ working tree trên nhánh `feat/fcos-from-scratch`: toàn bộ 193 test CPU pass, `ruff check` trên `src`, `tests` và scripts pass, `uv pip check` và đối chiếu `requirements.txt` với `uv export` khớp chính xác, `scripts/verify_fcos_reference.py` pass cả 9 nhóm kiểm tra (`rtol=0`, `atol=0`), không còn import cũ `src.models.*` ngoài kiến trúc FCOS.
 - Sửa 2 lỗi nhỏ phát hiện khi rà soát: dùng `getattr(self.train_loader, "generator", None)` trong `Trainer` (tránh `AttributeError` khi `train_loader` không phải `DataLoader`) và bỏ `--override model.min_size/max_size` đã cũ trong ví dụ FCOS ở `README.md`. Lỗi chung `benchmark_detector()` bỏ qua `include_postprocess=false` giữ nguyên ghi nhận như trong `docs/fcos_verification.md`.

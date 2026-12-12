@@ -1,5 +1,7 @@
-import torch
 import math
+
+import torch
+
 from src.ops.points import generate_points
 
 """Build grid centers for P3, P4, and P5 in the same order as the head.

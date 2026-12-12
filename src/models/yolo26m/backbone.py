@@ -1,5 +1,7 @@
 from torch import nn
-from .blocks import ConV, C3k2, SPPF, C2PSA
+
+from .blocks import C2PSA, SPPF, C3k2, ConV
+
 
 # Backbone Architecture
 class Backbone(nn.Module):

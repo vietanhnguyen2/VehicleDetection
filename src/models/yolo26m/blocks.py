@@ -1,13 +1,14 @@
 import torch
 from torch import nn
 
+
 # x = [B:Batch of Images, C:Number of Channels, H:Height, W:Width]
 # YOLO Convolution Block
 class ConV(nn.Module):
     def __init__(self, in_channels, out_channels, kernel_size=1, stride=1, activation=True, groups=1):
         super().__init__()
         self.conv = nn.Conv2d(in_channels, out_channels, kernel_size, stride, padding=kernel_size // 2, groups=groups, bias=False)
-        self.bn = nn.BatchNorm2d(out_channels)
+        self.bn = nn.BatchNorm2d(out_channels, eps=1e-3, momentum=0.03)
         self.act = nn.SiLU() if activation else nn.Identity()
 
     def forward(self, x):

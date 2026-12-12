@@ -100,6 +100,7 @@ class Trainer:
         self.stop_reason: str | None = None
         self._train_iterator = None
         self._last_learning_rates: list[float] = []
+        self._last_step_metrics: dict[str, float] = {}
         self._iteration_seconds: list[float] = []
         self._timing_devices: list[str] = []
 
@@ -124,6 +125,7 @@ class Trainer:
         images = [img.to(self.device) for img in images]
         targets = move_targets_to_device(targets, self.device)
 
+        self.model.set_training_progress(self.global_step, self.config.training.max_iterations)
         self.optimizer.zero_grad(set_to_none=True)
         with torch.autocast(
             device_type=self.device.type,
@@ -161,6 +163,7 @@ class Trainer:
             )
             return None
 
+        self._last_step_metrics = step_output.metrics
         self.global_step += 1
         if self.scheduler is not None:
             self.scheduler.step()
@@ -432,6 +435,7 @@ class Trainer:
                     "train",
                     self.global_step,
                     losses=losses,
+                    metrics=self._last_step_metrics,
                     learning_rates=self._last_learning_rates,
                 )
 
@@ -454,6 +458,7 @@ class Trainer:
                 "train",
                 self.global_step,
                 losses=last_losses,
+                metrics=self._last_step_metrics,
                 learning_rates=self._last_learning_rates,
             )
 

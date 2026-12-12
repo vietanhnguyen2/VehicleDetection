@@ -1,14 +1,15 @@
 # YOLO26m: Theory, Architecture and PyTorch Implementation
 
-**Project:** VehicleDetection — Real-Time Vehicle Detection and Counting for Adaptive Traffic Signal Control  
-**Status (9 December 2026):** The local PyTorch model is built through raw predictions. Both heads passed a CPU forward test on the MacBook. Backward checks, training, and decoded detections are not verified yet.
+The project uses a local four-class YOLO26m detector for UA-DETRAC. It trains with
+MuSGD and progressive loss balancing. [Section 7](#7-local-verification) covers setup
+and CPU tests. [Section 8](#8-train-and-evaluate-on-ua-detrac) covers training and inference.
 
 ## Quick start: run the model on a MacBook CPU
 
 From the root of `VehicleDetection`:
 
 ```bash
-uv sync --group train
+uv sync --locked --group train --group yolo --group dev
 source .venv/bin/activate
 python - <<'PY'
 import torch
@@ -30,7 +31,7 @@ print("YOLO26m forward test passed!")
 PY
 ```
 
-The `train` group includes PyTorch. The `yolo` group installs Ultralytics, which is not needed for this local model or this test. The test uses a random tensor, so it needs no dataset, weights, or GPU.
+The `train` group includes PyTorch. The `yolo` group provides MuSGD for training. The forward test only needs the `train` group. The test uses a random tensor, so it needs no dataset, weights, or GPU.
 
 ## 1. Introduction
 
@@ -43,7 +44,7 @@ For example, given an image of a road, YOLO predicts the class and bounding box 
 
 YOLO is a single-stage detector. It predicts objects directly from image features in one network forward pass. In contrast, Faster R-CNN first finds possible object regions and then classifies and refines them. A single-stage design can help reduce inference time, which is important for real-time traffic monitoring.
 
-In this project, we implement **YOLO26m** for UA-DETRAC and SOICT. The letter `m` means medium. It is a middle-sized model in the YOLO26 family. We will measure its accuracy, speed and memory use instead of assuming that it is better than the other detectors.
+In this project, we implement **YOLO26m** for UA-DETRAC. The letter `m` means medium. It is a middle-sized model in the YOLO26 family. We will measure its accuracy, speed and memory use instead of assuming that it is better than the other detectors.
 
 ### 1.1 What does from scratch mean?
 
@@ -52,7 +53,7 @@ There are two different ideas:
 1. **Implementation from scratch:** Build the network, target assignment, loss and inference with PyTorch. Do not call the Ultralytics detector for these tasks.
 2. **Training from scratch:** Start with random model weights, rather than pretrained weights.
 
-Our proposed baseline uses both ideas. Standard PyTorch layers, automatic differentiation and the shared project utilities are allowed. Ultralytics is only a reference for checking our implementation. The official pretrained model uses a different training recipe, so we do not expect exactly the same published results.
+The preset uses both ideas. The detector, target assignment, loss and decoding use local PyTorch code. Only the MuSGD optimizer comes from Ultralytics.
 
 ## 2. Basic theory of object detection
 
@@ -131,7 +132,7 @@ Complete IoU (CIoU) also considers the distance between box centers and differen
 
 A detector can predict several boxes for the same vehicle. NMS keeps a high-score box and removes lower-score boxes of the same class when their IoU with it is too high. It repeats this process for the remaining boxes.
 
-NMS is useful, but it takes time. It can also remove a correct prediction when two vehicles of the same class overlap. YOLO26 provides a second inference mode that does not need NMS. We will test both modes on the same trained model.
+NMS is useful, but it takes time. It can also remove a correct prediction when two vehicles of the same class overlap. YOLO26 provides a second inference mode that does not need NMS. The local adapter uses this NMS-free mode.
 
 ## 3. What is new in YOLO26?
 
@@ -144,7 +145,7 @@ YOLO26 keeps the backbone, neck and head design of earlier YOLO models. It also 
 | DFL-free regression | Predict four box distances directly, with `reg_max = 1` |
 | STAL | Small-Target-Aware Label Assignment; gives tiny objects more possible matching points |
 | ProgLoss | Progressive Loss Balancing; changes the weights of the two head losses during training |
-| MuSGD | An optimizer used in the official training recipe; not required for the first shared-project baseline |
+| MuSGD | The default optimizer for the local YOLO26m preset |
 
 These changes are useful research ideas for traffic images. However, whether they improve small-vehicle detection or crowded-scene recall on our datasets must be tested.
 
@@ -166,8 +167,11 @@ flowchart TD
     P4 --> D
     P5 --> D
     D --> O[One-to-one head]
-    M --> X[Decode and NMS]
-    O --> Y[Decode and top-k]
+    M --> X[O2M training loss]
+    O --> Z[O2O training loss]
+    X --> L[ProgLoss]
+    Z --> L
+    O --> Y[Inference with decoding and top-k]
 ```
 
 ### 4.1 Medium model settings
@@ -178,7 +182,7 @@ flowchart TD
 | Width multiplier | 1.00 |
 | Channel limit | 512 |
 | Feature strides | 8, 16, 32 |
-| Number of classes in our datasets | 4 |
+| Number of classes in UA-DETRAC | 4 |
 | Box outputs per point | 4 |
 | Class outputs per point | 4 |
 | Separate objectness output | No |
@@ -335,181 +339,166 @@ For each branch:
 L_branch = w_box * L_CIoU + w_cls * L_BCE + w_dist * L_L1
 ```
 
-The normalizing value is `max(sum of target scores, 1)`. CIoU and L1 use foreground points. BCE uses all points. Keep empty-image loss finite and connected to the model. The official loss also has batch-size scaling; check the shared trainer's reduction before using it.
+The normalizing value is `max(sum of target scores, 1)`. CIoU and L1 use foreground points. BCE uses all points. Keep empty-image loss finite and connected to the model. Our gains for box, class and distance losses are 7.5, 0.5 and 1.5. The trainer uses the weighted total directly without an extra batch-size factor.
 
 Earlier models such as YOLO11 use Distribution Focal Loss (DFL) to learn a distribution over distance bins. YOLO26 uses direct distance outputs instead. The old upstream config key `dfl` now sets the L1 distance-loss weight when `reg_max=1`. In our logs, call it L1 loss.
 
 ### 5.5 Progressive Loss Balancing (ProgLoss)
 
-The two head losses are combined:
+The total loss combines both head losses.
 
 ```text
 L_total = lambda * L_o2m + (1 - lambda) * L_o2o
 ```
 
-The public E2ELoss starts with `lambda = 0.8` and reduces it to `0.1` over training. Early training gives more weight to O2M. Later training gives more weight to O2O. The backbone still receives gradients from O2M, not O2O.
+Early training gives more weight to O2M. Later training gives more weight to O2O. Only O2M sends gradients to the backbone.
 
-The reference schedule is based on epochs. Our shared trainer is based on iterations. We propose using successful optimizer steps to measure training progress, with the same start and end weights. Save the schedule state in checkpoints. This is a project adaptation, not an exact copy of the original training recipe.
+The public loss uses epochs [7]. This project uses the number of successful optimizer updates.
+The formula uses update number `i` (starting at 1) and a budget of `N = training.max_iterations`.
 
-## 6. Implementation from scratch with PyTorch
-
-### 6.1 Files implemented today
-
-| File in `src/models/yolo26m/` | Role |
-|---|---|
-| `blocks.py` | `ConV`, Bottleneck, C3k, C3k2, SPPF, Attention, `PSA`, and C2PSA |
-| `backbone.py` | `Backbone` extracts P3, P4, and P5 |
-| `neck.py` | `Neck` joins feature maps across scales |
-| `head.py` | `PredictionBranch` and `Head` return raw box distances and class logits |
-| `yolo26m.py` | `YOLO26m` connects the backbone, neck, and head |
-
-The loss, decoding, adapter, and experiment configs are planned work. Keep the existing YOLO11m wrapper separate. Confirm the shared interfaces in the actual repo before adding a YOLO26m adapter.
-
-### 6.2 How the local blocks work
-
-- **ConV** (capital V) runs convolution, batch normalization, then SiLU. Use `activation=False` to skip only SiLU. Use `groups=channels` for depthwise convolution when input and output channels are equal.
-- **Bottleneck** uses two 3×3 ConV blocks. Its expansion sets the width inside the block, not the width of the whole model. A shortcut adds the input when enabled and the shapes match.
-- **C3k** has two paths. One runs `num_bottlenecks` Bottleneck blocks in order with `nn.Sequential`. The other takes a shorter path. The paths join along the channel dimension.
-- **C3k2** splits the first projection into two parts. It keeps both parts and each new output before concatenating them. Its `nn.ModuleList` registers the inner blocks, while the forward loop runs them. Regular medium blocks use C3k. The last neck block sets `attention=True` to use Bottleneck followed by PSA instead.
-- **SPPF** keeps batch normalization but disables SiLU in the first projection. It concatenates the unpooled map and three successive 5×5 max-pooled maps. It projects their channels back to 512 and adds the original input. Pooling here keeps the height and width unchanged.
-- **Attention** uses query, key, and value tensors to share information across positions. Its positional convolution acts on the value features. The local `PSA` class is called `PSABlock` upstream. In PSA, attention mixes positions; two 1×1 convolutions then mix channels at each position. A residual addition follows each of these two stages. C2PSA applies PSA on only one of its two paths.
-
-### 6.3 Backbone and neck checks
-
-The model takes an RGB float batch `[B, 3, H, W]`. Real images are prepared before the first ConV; later layers receive feature maps. Use a height and width divisible by 32 for this version of the neck. It uses nearest-neighbor upsampling by 2, so feature maps must line up before concatenation.
-
-| Feature | Stride | Backbone output | Neck output |
-|---|---:|---|---|
-| P3 | 8 | `[1, 512, 8, 12]` | `[1, 256, 8, 12]` |
-| P4 | 16 | `[1, 512, 4, 6]` | `[1, 512, 4, 6]` |
-| P5 | 32 | `[1, 512, 2, 3]` | `[1, 512, 2, 3]` |
-
-These are the observed shapes for `[1, 3, 64, 96]` on the MacBook CPU. The backbone returns features from layers 4, 6, and 10. The neck first joins deep features with finer features, then moves back down to refine P4 and P5.
-
-### 6.4 Head and model checks
-
-Each branch has a separate box tower and class tower for each scale. The box tower has width 64. The class tower has width 256 and uses depthwise ConV followed by 1×1 ConV. The two branches have the same design but do not share weights. The wrapper currently returns both raw branches even in evaluation mode; it does not decode or select detections.
-
-Both branches passed the forward test above: their boxes and scores each had shape `[1, 4, 126]` and contained only finite values. This is a forward check, not a gradient or numerical match to the official implementation. Reference head bias initialization and numerical parity checks are still pending.
-
-### 6.5 Step 4 — Implement reference points and decoding
-
-The grid and decode functions can be built with PyTorch tensor operations:
-
-```python
-def make_points(h, w, *, device, dtype):
-    ys = torch.arange(h, device=device, dtype=dtype) + 0.5
-    xs = torch.arange(w, device=device, dtype=dtype) + 0.5
-    yy, xx = torch.meshgrid(ys, xs, indexing="ij")
-    return torch.stack((xx, yy), dim=-1).reshape(-1, 2)
-
-
-def decode_boxes(distances, points, strides):
-    # distances: [B, A, 4], points: [A, 2], strides: [A, 1]
-    xy1 = points - distances[..., :2]
-    xy2 = points + distances[..., 2:]
-    return torch.cat((xy1, xy2), dim=-1) * strides
+```text
+progress = min((i - 1) / max(N - 1, 1), 1)
+O2M weight = 0.1 + 0.7 * (1 - progress)
+O2O weight = 1 - O2M weight
 ```
 
-Before calling this sample decoder, convert the current head's `boxes` from `[B, 4, A]` to `[B, A, 4]` with `boxes.transpose(1, 2)`. The same transpose makes class logits point-first when assignment needs it. Make a point tensor and a stride tensor for each feature level. Concatenate them in the same order as the head outputs. Test the example in Section 2.3 and check gradients through decoding.
+| Point in the schedule | O2M | O2O |
+|---|---:|---:|
+| First update | 0.80 | 0.20 |
+| Halfway | 0.45 | 0.55 |
+| Last planned update | 0.10 | 0.90 |
 
-### 6.6 Step 5 — Implement assignment and loss
+A one-step run uses the starting weights. Early stopping can end a run before the last weights.
+If AMP skips a step, the next batch uses the same weights. On resume, the trainer uses
+`global_step` from the checkpoint and the budget from the config. Keep the same budget.
+The train rows in `training_history.jsonl` store `metrics.one2many_weight` and
+`metrics.one2one_weight` together with the six loss terms and the total loss.
 
-Use `torch.no_grad()` for TAL and STAL. The assignment module should return a foreground mask, matched ground-truth indices, target boxes and soft class scores. It must work for images with no vehicles as well as crowded images.
+### 5.6 MuSGD and BatchNorm
 
-Implement CIoU with tensor operations. Use the PyTorch BCE-with-logits and L1 functions for the other losses. Keep the weighting, normalization, regression-target construction and batch reduction consistent with the reference. In particular, check the target-distance handling for STAL points outside the original box.
+The [UA-DETRAC preset](../configs/experiments/yolo26m.yaml) selects MuSGD.
+The [optimizer builder](../src/training/musgd.py) follows the public trainer for parameter groups [11].
+Muon and SGD update weights are 0.2 and 1.0. Nesterov is on and momentum is 0.9.
+Both classification towers use three times the base learning rate, including during warmup
+and cosine decay. The box towers keep the base rate.
 
-Apply ProgLoss to the two branch losses. Log all six loss terms, both foreground counts and both branch weights. Do not add an objectness or centerness loss from another YOLO version or FCOS.
+| Parameters | Update | Base LR before scheduling | Weight decay |
+|---|---|---:|---:|
+| Convolution weights outside the classification towers | Muon + SGD | 0.005 | 0.0001 |
+| Biases and BatchNorm outside the classification towers | SGD | 0.005 | 0 |
+| Convolution weights in the classification towers | Muon + SGD | 0.015 | 0.0001 |
+| Biases and BatchNorm in the classification towers | SGD | 0.015 | 0 |
 
-### 6.7 Step 6 — Implement inference
+Every YOLO26m BatchNorm layer uses `eps=0.001` and `momentum=0.03` [12].
+BatchNorm momentum controls the running statistics. Optimizer momentum controls parameter updates.
+This preset uses random weights and the project learning-rate schedule. The published COCO
+checkpoint used a separate pretraining stage and other settings [9].
 
-For O2O (our proposed main mode):
+## 6. Code and inference
 
-1. Decode distances to boxes.
-2. Apply sigmoid to class logits.
-3. Use the reference two-stage top-k selection to rank points and then class-point pairs.
-4. Apply the agreed score and detection-count limits; handle invalid boxes.
-5. Return boxes, scores and labels without NMS.
-
-For O2M: decode, apply sigmoid, filter by score and use class-aware NMS. Reuse the shared NMS utility if its behavior matches our needs.
-
-NMS-free does not mean that there is no postprocessing. Both modes must map boxes back to the original image and follow the same agreed evaluation policy. A high score threshold for visualization must not be used by mistake for AP evaluation.
-
-### 6.8 Step 7 — Connect to the shared framework
-
-The project already has dataset loaders, a trainer, an evaluator, a benchmark and a CLI. We do not need to write a second training framework.
-
-Use `BaseDetectorAdapter.compute_loss()` for training and `predict()` for inference. Confirm the actual adapter signatures and registry before writing code. Register the local model clearly, so the old Ultralytics wrapper cannot run by mistake.
-
-The shared image format is RGB float `[3, H, W]` in `[0, 1]`. Do not divide these tensors by 255 again. Do not add ImageNet mean/std normalization by default. Keep the agreed resize policy and pad images to a multiple of 32. For example, if there is no resizing, a 960 × 540 image can be padded on the bottom to 960 × 544.
-
-Keep scale and padding information. Transform training boxes with the image and map predicted boxes back to original pixel coordinates for evaluation. Handle padding points explicitly and follow the shared ignore-region rules. Do not change FCOS or other detector behavior to fit YOLO.
-
-## 7. Verify the implementation before real training
-
-**Next: run a backward check on CPU.** Use a fresh forward pass for each branch in training mode, with gradients cleared between passes. Use a small temporary scalar such as the mean of squared raw outputs, not a detection loss yet. Verify finite gradients in the active head. With only the one-to-many branch, shared backbone and neck parameters should receive gradients. With only the one-to-one branch, they should receive none.
-
-Then implement and test point grids and XYXY decoding, target assignment, and the real losses. Connect the detector to the shared trainer and try to overfit a tiny fixed batch before a Kaggle run. A passing shape test does not show that the model learns.
-
-| Test | What to check |
+| File | Role |
 |---|---|
-| Block test | Output shapes, parameter counts and gradients |
-| Full model test | Both head outputs and feature shapes |
-| Reference forward test | Same weights and BN buffers give close outputs in FP32 |
-| Geometry test | Correct grid order, box decoding and coordinate conversion |
-| Assignment test | Same matches, scores and masks as reference; tiny boxes, conflicts and empty images |
-| Loss test | Same component losses and gradients for the same inputs |
-| Detach test | O2O loss updates its head but does not update shared features |
-| Inference test | Same top-k/NMS results, including crowded and empty images |
-| Overfit test | Both heads learn meaningful predictions on a tiny fixed training set |
-| Integration test | CPU smoke test, checkpoint/resume, evaluation, inference and benchmark; then GPU/AMP |
+| [Model](../src/models/yolo26m/yolo26m.py) | Connects the backbone, neck and dual head |
+| [Blocks](../src/models/yolo26m/blocks.py) | Convolution, BatchNorm, C3k2, SPPF and attention |
+| [Head](../src/models/yolo26m/head.py) | Separate box and class towers for each branch |
+| [Geometry](../src/models/yolo26m/geometry.py) | Point grids, box decoding and CIoU |
+| [Assignment](../src/training/yolo26m/target_assignment.py) | TAL and STAL |
+| [Loss](../src/training/yolo26m/loss.py) | Computes three terms per branch and combines them |
+| [Adapter](../src/detectors/yolo26m.py) | Padding, ProgLoss weights and NMS-free prediction |
+| [Trainer](../src/training/trainer.py) | Updates training progress, logs metrics and saves checkpoints |
 
-Pin one official Ultralytics commit before running parity tests. Compare with that same commit during all reference tests. Use identical input tensors, parameters, device, dtype and model mode. Set numerical tolerances before comparing. Reference weights are for verification only, not for initializing the real random-start training runs. Save the results in `docs/yolo_verification.md`.
+The adapter takes RGB images in `[0, 1]` and pads the right and bottom edges with zeros
+to a multiple of 32. A 540 × 960 frame becomes 544 × 960, with 10,710 prediction points.
+Boxes stay in original pixel coordinates. The raw model returns both branches.
+For inference, `predict()` runs only the O2O head, decodes the boxes, applies sigmoid,
+then ranks points and class-point pairs. It clips boxes to the original image and removes
+invalid or low-score predictions. The limit stays at **100 detections per image**.
 
-## 8. Training and evaluation in our project
+| Use | Setting in YAML | Score threshold |
+|---|---|---:|
+| Training validation and standalone evaluation on val or test | `evaluation.score_thresh` | 0.001 |
+| Image or video frame inference | `model.score_thresh` | 0.25 |
 
-Train UA-DETRAC first, then SOICT. Use a separate four-class model and a separate experiment config for each dataset.
+The lower evaluation threshold keeps more low-score candidates for the precision-recall curve.
+It can affect checkpoint selection and early stopping. The CLI flag `--score-thresh` takes
+priority for a single call. When the evaluation setting is absent, evaluation uses the model
+threshold. The evaluator keeps its existing `evaluation.max_detections: 100` setting.
 
-| Dataset | UA-DETRAC | SOICT Hackathon 2024 |
-|---|---|---|
-| Image size | 960 × 540 | 1280 × 720 |
-| Train images | 6,731 | 4,804 |
-| Validation images | 1,501 | 1,407 |
-| Test images | 56,167 | 681 |
-| Classes | car, van, bus, others | car, motorbike, tourist bus, truck |
+## 7. Local verification
 
-The UA-DETRAC counts use the current train/validation stride of 10 and the full test set. Follow the scene-group split and rules D1–D8, including small-object definitions, occlusion metadata, truncation and ignore regions. Use the class mappings from the actual loaders, not the order in this table. Report occlusion metrics on SOICT only if the annotations support them.
-
-For a fair comparison, use the shared training settings approved by the group. The first baseline should use random initialization and the shared SGD or AdamW optimizer, unless the group agrees otherwise. The official recipe uses MuSGD and pretraining, so our experiments do not reproduce the published checkpoint. Agree on input size, augmentations, learning rate, batch size, training budget and seeds. Do not tune on the test set.
-
-The existing command entry points are:
+Run the following commands from the project root. The `yolo` group provides
+`ultralytics.optim.muon.MuSGD`. Use the locked packages for a repeatable environment.
 
 ```bash
-python -m src.cli.train --help
-python -m src.cli.evaluate --help
-python -m src.cli.benchmark --help
-python -m src.cli.infer --help
+uv sync --locked --group train --group yolo --group dev
+source .venv/bin/activate
+python -m pytest -q tests/test_yolo26m.py
 ```
 
-Exact training commands will be added after we check the CLI flags and finish the adapter. The planned configs are `configs/experiments/yolo26m.yaml` and `configs/experiments/yolo26m_soict.yaml`.
+The [tests](../tests/test_yolo26m.py) cover BatchNorm, loss weighting, backward gradients,
+optimizer groups, checkpoint resume and evaluation thresholds. To try a short training run
+without downloading UA-DETRAC, use synthetic images. Full MuSGD updates can be slow on CPU.
 
-### 8.1 Evaluation metrics
+```bash
+python -m src.cli.train --config configs/experiments/yolo26m.yaml \
+  --device cpu --max-iterations 2 --output-dir outputs/yolo26m_smoke \
+  --override data.dataset=dummy --override 'data.image_size=[64,96]' \
+  --override data.num_train_samples=4 --override data.num_val_samples=2 \
+  --override loader.train_batch_size=2 --override loader.num_workers=0 \
+  --override loader.pin_memory=false --override training.logging.log_interval=1
+```
 
-Precision measures how many predicted detections are correct. Recall measures how many ground-truth objects the detector finds. Average Precision (AP) summarizes the precision-recall curve for a class. Mean Average Precision (mAP) averages AP across classes. COCO AP@[0.50:0.95] also averages over several IoU thresholds.
+On 12 December 2026, a CPU check with synthetic images completed two full MuSGD updates.
+The second update ran after loading the first checkpoint. Model parameters and optimizer
+buffers stayed finite. A separate forward check used the same random weights and two
+128 × 192 inputs in evaluation mode. Both branches matched Ultralytics 8.4.231 exactly
+for box distances and class logits on that batch. These checks do not measure UA-DETRAC
+accuracy or GPU performance.
 
-| Research question | Metrics |
-|---|---|
-| Overall accuracy | COCO mAP, AP50, AP75 where supported |
-| Class accuracy | Per-class AP |
-| Small objects | AP-small, AP-medium, AP-large; DETRAC size groups |
-| Occlusion | AP by occlusion level and source, where supported |
-| Speed | Mean latency, p50, p95, FPS |
-| Resources | Parameter count, peak GPU memory |
-| Stability | Variation across independent seeds |
+## 8. Train and evaluate on UA-DETRAC
 
-Use the shared evaluator and the original-image size groups. Compare both inference heads with the same checkpoint, device, precision, input protocol, warmup and detection limits. Measure end-to-end latency with decoding and postprocessing. The current benchmark's `include_postprocess` flag does not actually disable postprocessing; do not use it as proof of forward-only timing.
+Follow the [dataset guide](ua_detrac_usage.md) and use the [scene split](../configs/ua_detrac_split.json).
+The label order is car, bus, van, others. The YAML uses seed 42, batch size 4,
+15,000 updates, 500 warmup steps and validation every 1,500 steps. Train and validation
+use stride 10. Test uses stride 1. Choose a new output folder for each run.
 
-Save resolved configs, checkpoints, training logs, validation and test metrics, benchmark reports, source commit IDs and package versions. Use validation to choose the checkpoint, then test with the fixed protocol. Detection accuracy does not measure vehicle counting or signal-control quality directly; those are later phases.
+```bash
+CFG=configs/experiments/yolo26m.yaml
+RUN=outputs/yolo26m_musgd_progloss_42
+python -m src.cli.train --config "$CFG" --output-dir "$RUN"
+```
+
+Resume an interrupted run with its saved config and matching optimizer state.
+
+```bash
+python -m src.cli.train --config "$RUN/resolved_config.json" \
+  --resume "$RUN/checkpoints/last_checkpoint.pth"
+```
+
+Start a fresh run for this recipe. Older SGD checkpoints and earlier MuSGD checkpoints
+have different optimizer groups. Their model weights can still be loaded for inference.
+For an exact repeat of an earlier result, use its original code and settings, including
+BatchNorm and confidence thresholds.
+
+Choose the checkpoint on validation mAP. Use the test split only after fixing the protocol.
+
+```bash
+WEIGHTS="$RUN/checkpoints/best_weights.pth"
+python -m src.cli.evaluate --config "$RUN/resolved_config.json" --weights "$WEIGHTS" --split val
+python -m src.cli.infer --config "$RUN/resolved_config.json" --weights "$WEIGHTS" \
+  --input path/to/frame.jpg --output "$RUN/prediction.jpg"
+```
+
+For the final test, replace `--split val` with `--split test`. Check the recorded
+`score_thresh` in the metrics JSON. When comparing checkpoints, use the same evaluation
+threshold and frames. Keep the resolved config, training history, metrics and checkpoint
+with the source revision.
+
+The [Kaggle notebook](../notebooks/train_yolo26m_kaggle.ipynb) skips the archived SGD cell
+by default. The earlier logs are available at commit `63df1b5`. Its MuSGD cell uses a separate 50,000-step budget, stride 5 for training,
+1,000 warmup steps and validation every 3,000 steps. It sets test stride 10.
+For the full test protocol, override `data.test_stride=1` when running the final evaluation.
+Upload the updated source and preset before starting a new notebook session.
 
 ## 9. References
 
@@ -523,5 +512,5 @@ Save resolved configs, checkpoints, training logs, validation and test metrics, 
 - [8] [Task-aligned assignment](https://github.com/ultralytics/ultralytics/blob/main/ultralytics/utils/tal.py).
 - [9] [YOLO26 training recipe](https://docs.ultralytics.com/guides/yolo26-training-recipe/) and [end-to-end detection](https://docs.ultralytics.com/guides/end2end-detection/).
 - [10] [Ultralytics YOLO26: Unified Real-Time End-to-End Vision Models](https://arxiv.org/abs/2606.03748).
-
-Project structure and dataset notes are based on the supplied `summary.md` from 8 December 2026. Verify those notes against the repo before integration. Implementation status and smoke test results reflect the 9 December coding session. Before coding, also read the actual `AGENTS.md`, `docs/architecture_and_plan.md`, `docs/dataset.md` and `docs/fcos_usage.md`. The upstream links can change; pin a commit and check the AGPL-3.0 license before implementation. No full training or evaluation runs have been reported for this local YOLO26m.
+- [11] [Ultralytics public optimizer builder](https://docs.ultralytics.com/reference/engine/trainer/#ultralytics.engine.trainer.BaseTrainer.build_optimizer).
+- [12] [Ultralytics BatchNorm settings](https://docs.ultralytics.com/reference/utils/torch_utils/#ultralytics.utils.torch_utils.initialize_weights).

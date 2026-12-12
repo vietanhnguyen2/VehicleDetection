@@ -1,7 +1,9 @@
 from torch import nn
+
 from .backbone import Backbone
 from .head import Head
 from .neck import Neck
+
 
 class YOLO26m(nn.Module):
     def __init__(self, num_classes=4):

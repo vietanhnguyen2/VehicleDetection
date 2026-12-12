@@ -61,7 +61,7 @@ def build_optimizer(
     model: BaseDetectorAdapter,
     optimizer_config: OptimizerConfig,
 ) -> torch.optim.Optimizer:
-    """Build SGD or AdamW using adapter-defined parameter groups (e.g., differential backbone LR)."""
+    """Build SGD, AdamW or MuSGD using adapter-defined parameter groups (e.g., differential backbone LR)."""
     param_groups = model.get_param_groups(optimizer_config)
     name = optimizer_config.name.lower()
     if name == "sgd":
@@ -78,32 +78,17 @@ def build_optimizer(
             weight_decay=optimizer_config.weight_decay,
         )
     if name == "musgd":
-        from ultralytics.optim.muon import MuSGD
+        from src.training.musgd import build_musgd
 
-        groups = []
-        for group in param_groups:
-            options = {key: value for key, value in group.items() if key != "params"}
-            hybrid, plain = [], []
-            for param in group["params"]:
-                if param.requires_grad:
-                    (hybrid if param.ndim in (2, 4) else plain).append(param)
-
-            if hybrid:
-                groups.append({**options, "params": hybrid, "use_muon": True})
-            if plain:
-                groups.append({**options, "params": plain, "use_muon": False})
-
-        return MuSGD(
-            groups,
+        return build_musgd(
+            model,
+            param_groups=param_groups,
             lr=optimizer_config.lr,
             momentum=optimizer_config.momentum,
             weight_decay=optimizer_config.weight_decay,
-            nesterov=False,
-            muon=0.2,
-            sgd=1.0,
         )
-    
-    raise ValueError(f"Unsupported optimizer {optimizer_config.name!r}; use 'sgd' or 'adamw'")
+
+    raise ValueError(f"Unsupported optimizer {optimizer_config.name!r}. Use sgd, adamw or musgd.")
 
 
 def build_lr_scheduler(
