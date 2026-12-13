@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Đèn giao thông thích ứng</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#f4f5f7; --panel:#ffffff; --line:#dde1e6; --text:#1c2024; --muted:#60646c;
+          --red:#e5484d; --yellow:#f5c542; --green:#30a46c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  #model { color:var(--muted); }
+  button { background:#3b82f6; color:white; border:0; border-radius:4px; padding:7px 18px; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { color:var(--muted); }
+  /* Plus-shaped 3x3 grid: N top, W left, centre, E right, S bottom */
+  main { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); grid-template-areas:
+         ". north ." "west center east" ". south ."; gap:10px; padding:12px 16px; max-width:1400px; margin:auto; }
+  .approach, #center { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .approach h2, #center h2 { font-size:13px; margin:0 0 6px; }
+  canvas { width:100%; display:block; background:#e9ecef; border-radius:4px; }
+  .meta { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
+  .light { display:flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; }
+  .dot { width:14px; height:14px; border-radius:50%; background:#c8ccd2; }
+  .dot.red { background:var(--red); } .dot.yellow { background:var(--yellow); } .dot.green { background:var(--green); }
+  #center { grid-area:center; }
+  #centerInfo { margin-top:6px; color:var(--muted); font-size:13px; }
+  #centerInfo p { margin:6px 0 0; }
+  #centerInfo b { color:var(--text); font-variant-numeric:tabular-nums; }
+  #centerInfo table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #centerInfo th, #centerInfo td { padding:3px 4px; text-align:right; border-bottom:1px solid var(--line); }
+  #centerInfo th:first-child, #centerInfo td:first-child,
+  #centerInfo th:nth-child(2), #centerInfo td:nth-child(2) { text-align:left; }
+  #centerInfo th { font-weight:600; color:var(--muted); }
+  #centerInfo td { color:var(--text); }
+  #centerInfo tr.active td { background:#e8f5ee; font-weight:600; }  /* phase currently green/yellow/red-clear */
+  #centerInfo .formula { font-size:12px; }
+  .note { padding:0 16px 14px; color:var(--muted); font-size:12px; max-width:1400px; margin:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Đèn giao thông thích ứng theo số xe</h1>
+  <span id="model">Đang tải thông tin model…</span>
+  <button id="process" type="button">Process</button>
+  <span id="status"></span>
+</header>
+
+
+<main>
+  <section class="approach" id="north" style="grid-area:north"></section>
+  <section class="approach" id="west" style="grid-area:west"></section>
+  <section id="center">
+    <h2>Ngã tư trung tâm</h2>
+    <canvas id="junction" width="360" height="360"></canvas>
+    <div id="centerInfo"></div>
+  </section>
+  <section class="approach" id="east" style="grid-area:east"></section>
+  <section class="approach" id="south" style="grid-area:south"></section>
+</main>
+
+<p class="note">Demo một chu kỳ: model chạy trên 4 video, lấy số xe trung bình mỗi frame (TB) của từng hướng,
+rồi tính thời gian đèn cho chu kỳ tiếp theo. “Số xe” là số xe detector thấy trong khung hình, dùng làm ước lượng
+nhu cầu; không phải số xe đếm qua vạch hay chiều dài hàng chờ đo được.</p>
+
+<script src="app.js"></script>
+</body>
+</html>
