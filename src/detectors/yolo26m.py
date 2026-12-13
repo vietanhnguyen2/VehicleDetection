@@ -13,7 +13,10 @@ from src.training.yolo26m.loss import yolo26m_loss
 class YOLO26mAdapter(BaseDetectorAdapter):
     def __init__(self, model_config):
         super().__init__(model_config)
-        self.model = YOLO26m(num_classes=self.num_classes)
+        backbone_weights = None
+        if model_config.pretrained_backbone:
+            backbone_weights = model_config.weights or "weights/yolo26m.pt"
+        self.model = YOLO26m(num_classes=self.num_classes, backbone_weights=backbone_weights)
         self.one_to_many_weight = 0.8
 
     def set_training_progress(self, completed_steps: int, max_iterations: int) -> None:

@@ -1,7 +1,7 @@
 # YOLO26m: Theory, Architecture and PyTorch Implementation
 
-The project uses a local four-class YOLO26m detector for UA-DETRAC. It trains with
-MuSGD and progressive loss balancing. [Section 7](#7-local-verification) covers setup
+The project uses a local four-class YOLO26m detector for UA-DETRAC. It fine-tunes a
+COCO backbone with MuSGD and progressive loss balancing. [Section 7](#7-local-verification) covers setup
 and CPU tests. [Section 8](#8-train-and-evaluate-on-ua-detrac) covers training and inference.
 
 ## Quick start: run the model on a MacBook CPU
@@ -11,11 +11,14 @@ From the root of `VehicleDetection`:
 ```bash
 uv sync --locked --group train --group yolo --group dev
 source .venv/bin/activate
+mkdir -p weights
+test -f weights/yolo26m.pt || curl -fL -o weights/yolo26m.pt \
+  https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26m.pt
 python - <<'PY'
 import torch
 from src.models.yolo26m.yolo26m import YOLO26m
 
-model = YOLO26m(num_classes=4).eval()
+model = YOLO26m(num_classes=4, backbone_weights="weights/yolo26m.pt").eval()
 images = torch.rand(1, 3, 64, 96)
 with torch.no_grad():
     outputs = model(images)
@@ -31,7 +34,8 @@ print("YOLO26m forward test passed!")
 PY
 ```
 
-The `train` group includes PyTorch. The `yolo` group provides MuSGD for training. The forward test only needs the `train` group. The test uses a random tensor, so it needs no dataset, weights, or GPU.
+The `train` group includes PyTorch. The `yolo` group provides the checkpoint reader and MuSGD.
+This test uses a random image and the downloaded weights. It runs on CPU without a dataset.
 
 ## 1. Introduction
 
@@ -46,14 +50,19 @@ YOLO is a single-stage detector. It predicts objects directly from image feature
 
 In this project, we implement **YOLO26m** for UA-DETRAC. The letter `m` means medium. It is a middle-sized model in the YOLO26 family. We will measure its accuracy, speed and memory use instead of assuming that it is better than the other detectors.
 
-### 1.1 What does from scratch mean?
+### 1.1 Which weights come from COCO?
 
-There are two different ideas:
+The [preset](../configs/experiments/yolo26m.yaml) sets `model.pretrained_backbone=true`
+and `model.pretrained=false`. The [loader](../src/models/yolo26m/pretrained_backbone.py)
+checks the SHA-256 of the official [YOLO26m COCO checkpoint](https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26m.pt).
+It copies layers 0–10 into the local backbone, including BatchNorm statistics.
+All backbone layers can learn. The local neck and both four-class heads keep their original
+initialization. The forward pass, loss, target assignment and decoding use local PyTorch code.
 
-1. **Implementation from scratch:** Build the network, target assignment, loss and inference with PyTorch. Do not call the Ultralytics detector for these tasks.
-2. **Training from scratch:** Start with random model weights, rather than pretrained weights.
-
-The preset uses both ideas. The detector, target assignment, loss and decoding use local PyTorch code. Only the MuSGD optimizer comes from Ultralytics.
+For a new run, place the file at `weights/yolo26m.pt` or pass
+`--override model.weights=/path/to/yolo26m.pt`. A missing or incorrect file stops training.
+For a separate run from scratch, use `--override model.pretrained_backbone=false` and a new output folder.
+Calling `YOLO26m(num_classes=4)` directly also starts from scratch.
 
 ## 2. Basic theory of object detection
 
@@ -391,8 +400,7 @@ and cosine decay. The box towers keep the base rate.
 
 Every YOLO26m BatchNorm layer uses `eps=0.001` and `momentum=0.03` [12].
 BatchNorm momentum controls the running statistics. Optimizer momentum controls parameter updates.
-This preset uses random weights and the project learning-rate schedule. The published COCO
-checkpoint used a separate pretraining stage and other settings [9].
+This preset keeps the project learning-rate schedule when fine-tuning the COCO backbone [9].
 
 ## 6. Code and inference
 
@@ -436,7 +444,8 @@ python -m pytest -q tests/test_yolo26m.py
 ```
 
 The [tests](../tests/test_yolo26m.py) cover BatchNorm, loss weighting, backward gradients,
-optimizer groups, checkpoint resume and evaluation thresholds. To try a short training run
+optimizer groups, checkpoint resume and evaluation thresholds. The COCO feature test
+needs the file from the quick start and skips if it is missing. To try a short training run
 without downloading UA-DETRAC, use synthetic images. Full MuSGD updates can be slow on CPU.
 
 ```bash
@@ -447,6 +456,11 @@ python -m src.cli.train --config configs/experiments/yolo26m.yaml \
   --override loader.train_batch_size=2 --override loader.num_workers=0 \
   --override loader.pin_memory=false --override training.logging.log_interval=1
 ```
+
+On 13 December 2026, a CPU check loaded all 300 backbone tensors and ran one MuSGD
+update with synthetic images. With the same seed, neck and head initialization matched
+the original model exactly. On one 960 × 540 image padded to 960 × 544, P3 and P4 matched
+Ultralytics 8.4.231 exactly. The largest absolute difference in P5 was 0.00000334 in FP32.
 
 On 12 December 2026, a CPU check with synthetic images completed two full MuSGD updates.
 The second update ran after loading the first checkpoint. Model parameters and optimizer
@@ -464,11 +478,12 @@ use stride 10. Test uses stride 1. Choose a new output folder for each run.
 
 ```bash
 CFG=configs/experiments/yolo26m.yaml
-RUN=outputs/yolo26m_musgd_progloss_42
+RUN=outputs/yolo26m_coco_backbone_42
 python -m src.cli.train --config "$CFG" --output-dir "$RUN"
 ```
 
-Resume an interrupted run with its saved config and matching optimizer state.
+Start a new run to use the COCO backbone. Resuming restores the full model and optimizer
+from the previous run. Resume and evaluation with trained weights work without the COCO file.
 
 ```bash
 python -m src.cli.train --config "$RUN/resolved_config.json" \
@@ -494,7 +509,11 @@ For the final test, replace `--split val` with `--split test`. Check the recorde
 threshold and frames. Keep the resolved config, training history, metrics and checkpoint
 with the source revision.
 
-The [Kaggle notebook](../notebooks/train_yolo26m_kaggle.ipynb) skips the archived SGD cell
+For the [Kaggle notebook](../notebooks/train_yolo26m_kaggle.ipynb), attach UA-DETRAC and
+one updated source tree or `vehicle-detection-source.zip`. Include `weights/yolo26m.pt`
+in the ZIP or attach the file separately. For offline setup, attach
+`ultralytics-8.4.231-py3-none-any.whl` if needed. Start a fresh session and run the setup cell first.
+The notebook skips the archived SGD cell
 by default. The earlier logs are available at commit `63df1b5`. Its MuSGD cell uses a separate 50,000-step budget, stride 5 for training,
 1,000 warmup steps and validation every 3,000 steps. It sets test stride 10.
 For the full test protocol, override `data.test_stride=1` when running the final evaluation.

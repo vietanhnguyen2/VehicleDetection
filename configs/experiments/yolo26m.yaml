@@ -1,8 +1,8 @@
-experiment_id: yolo26m_ua_detrac
-run_name: yolo26m_musgd_progloss
+experiment_id: yolo26m_ua_detrac_coco_backbone
+run_name: yolo26m_coco_backbone_musgd_progloss
 seed: 42
 device: auto
-output_dir: outputs/yolo26m_ua_detrac
+output_dir: outputs/yolo26m_ua_detrac_coco_backbone
 tags:
 - baseline
 - one-stage
@@ -18,7 +18,8 @@ model:
   - van
   - others
   pretrained: false
-  pretrained_backbone: false
+  pretrained_backbone: true
+  weights: weights/yolo26m.pt
   score_thresh: 0.25
 data:
   dataset: ua_detrac

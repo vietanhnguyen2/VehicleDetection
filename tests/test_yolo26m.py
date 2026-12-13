@@ -1,4 +1,4 @@
-"""Check the local YOLO26m recipe with small CPU inputs and random weights."""
+"""Check YOLO26m training and optional COCO backbone initialization on CPU."""
 
 from pathlib import Path
 
@@ -16,7 +16,7 @@ PRESET = Path(__file__).resolve().parents[1] / "configs/experiments/yolo26m.yaml
 
 @pytest.fixture
 def config():
-    return load_experiment_config(PRESET, overrides=["device=cpu"])
+    return load_experiment_config(PRESET, overrides=["device=cpu", "model.pretrained_backbone=false"])
 
 
 def test_yolo26m_batch_norm_and_progressive_loss(config, sample_batch):
@@ -117,3 +117,64 @@ def test_validation_confidence_is_independent_of_inference(config, sample_batch,
     assert EvalConfig().score_thresh is None
     with pytest.raises(ValueError, match="score_thresh"):
         EvalConfig(score_thresh=1.01)
+
+
+def test_pretrained_backbone_requires_verified_file(tmp_path):
+    cfg = load_experiment_config(PRESET)
+    assert cfg.model.pretrained_backbone and not cfg.model.pretrained
+    checkpoint = tmp_path / "yolo26m.pt"
+    cfg.model.weights = str(checkpoint)
+    with pytest.raises(FileNotFoundError, match="YOLO26m backbone"):
+        build_detector(cfg.model)
+    checkpoint.write_bytes(b"wrong or incomplete download")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        build_detector(cfg.model)
+
+
+def test_trained_weights_do_not_require_pretraining_file(config, tmp_path):
+    from src.inference import DetectorPredictor
+    from src.training import save_weights
+
+    original = build_detector(config.model)
+    weights = save_weights(original, tmp_path / "trained.pth")
+    config.model.pretrained_backbone = True
+    config.model.weights = str(tmp_path / "unavailable.pt")
+    loaded = DetectorPredictor.from_config(config, weights_path=weights).model
+    assert config.model.pretrained_backbone
+    torch.testing.assert_close(loaded.state_dict(), original.state_dict(), rtol=0, atol=0)
+
+
+def test_official_backbone_features_and_untouched_neck_and_head(config):
+    """Optional offline integration check against the official COCO file."""
+    torch_safe_load = pytest.importorskip("ultralytics.nn.tasks").torch_safe_load
+
+    preset = load_experiment_config(PRESET)
+    path = PRESET.parents[2] / preset.model.weights
+    if not path.is_file():
+        pytest.skip("Place the official weights/yolo26m.pt in the repo to run this check")
+    preset.model.weights = str(path)
+    torch.manual_seed(42)
+    scratch = build_detector(config.model).model
+    torch.manual_seed(42)
+    model = build_detector(preset.model).model.eval()
+
+    assert not torch.equal(model.backbone.stem[0].conv.weight, scratch.backbone.stem[0].conv.weight)
+    assert all(p.requires_grad for p in model.backbone.parameters())
+    for part in ("neck", "head"):
+        torch.testing.assert_close(
+            getattr(model, part).state_dict(), getattr(scratch, part).state_dict(), rtol=0, atol=0
+        )
+
+    checkpoint, _ = torch_safe_load(str(path), safe_only=True)
+    reference = checkpoint["model"].float().eval()
+    image = torch.nn.functional.pad(torch.rand(1, 3, 540, 960), (0, 0, 0, 4))
+    with torch.no_grad():
+        expected = []
+        x = image
+        for i, layer in enumerate(reference.model[:11]):
+            x = layer(x)
+            if i in (4, 6, 10):
+                expected.append(x)
+        # Attention scales the scores locally and the queries in Ultralytics 8.4.231.
+        # The two orders can round differently in float32.
+        torch.testing.assert_close(model.backbone(image), tuple(expected), rtol=1e-5, atol=5e-6)

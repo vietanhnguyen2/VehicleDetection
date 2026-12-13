@@ -91,6 +91,9 @@ class DetectorPredictor:
         if weights_path is not None and model_config.architecture == "fcos":
             # Local weights already include the backbone; skip ImageNet loading.
             model_config = replace(model_config, pretrained=False, pretrained_backbone=False)
+        if weights_path is not None and model_config.architecture == "yolo26m":
+            # A trained checkpoint already contains the fine-tuned backbone.
+            model_config = replace(model_config, pretrained_backbone=False)
         model = build_detector(model_config)
         if weights_path is not None:
             load_weights(model, weights_path, strict=True)
