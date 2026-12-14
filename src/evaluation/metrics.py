@@ -269,6 +269,7 @@ class DetectionEvaluator:
         ignore_overlap_thresh: float = 0.5,
         compute_subgroups: bool = True,
         max_detections: int = 100,
+        score_thresh: float | None = None,
     ) -> None:
         self.class_names = tuple(str(name) for name in class_names)
         self.num_classes = len(self.class_names)
@@ -292,6 +293,7 @@ class DetectionEvaluator:
         self.ignore_overlap_thresh = float(ignore_overlap_thresh)
         self.compute_subgroups = bool(compute_subgroups)
         self.max_detections = int(max_detections)
+        self.score_thresh = score_thresh
         self.reset()
 
     def reset(self) -> None:

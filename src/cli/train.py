@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+from dataclasses import replace
 from typing import Sequence
 
 from src.config import load_experiment_config
+from src.detectors import build_detector
 from src.training import build_training, configure_training_logging
 
 logger = logging.getLogger(__name__)
@@ -51,7 +53,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     log_path = configure_training_logging(config.output_dir)
     logger.info("Logging run to %s", log_path)
 
-    trainer = build_training(config, log=logger)
+    model = None
+    if args.resume and config.model.architecture == "yolo26m":
+        # Restore all parameters from the run without requiring the original COCO file.
+        model = build_detector(replace(config.model, pretrained_backbone=False))
+    trainer = build_training(config, model=model, log=logger)
     if args.resume:
         trainer.resume(args.resume)
     trainer.train()

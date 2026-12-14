@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 class OptimizerConfig:
     """Optimizer settings with optional differential backbone learning rate."""
 
-    name: str = "sgd"  # "sgd" or "adamw"
+    name: str = "sgd"  # "sgd", "adamw" or "musgd"
     lr: float = 0.005
     backbone_lr: float | None = None
     momentum: float = 0.9
@@ -19,8 +19,8 @@ class OptimizerConfig:
 
     def __post_init__(self) -> None:
         self.name = self.name.strip().lower()
-        if self.name not in {"sgd", "adamw"}:
-            raise ValueError("optimizer.name must be 'sgd' or 'adamw'")
+        if self.name not in {"sgd", "adamw", "musgd"}:
+            raise ValueError("optimizer.name must be 'sgd', 'adamw', or 'musgd'")
         if not math.isfinite(self.lr) or self.lr <= 0:
             raise ValueError("optimizer.lr must be finite and positive")
         if self.backbone_lr is not None and (not math.isfinite(self.backbone_lr) or self.backbone_lr <= 0):

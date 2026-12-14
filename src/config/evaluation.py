@@ -20,8 +20,13 @@ class EvalConfig:
     ignore_overlap_thresh: float = 0.5
     compute_subgroups: bool = True
     max_detections: int = 100
+    score_thresh: float | None = None
 
     def __post_init__(self) -> None:
+        if self.score_thresh is not None and (
+            isinstance(self.score_thresh, bool) or not 0.0 <= self.score_thresh <= 1.0
+        ):
+            raise ValueError("evaluation.score_thresh must be in [0, 1] or None")
         self.backend = self.backend.strip().lower()
         if self.backend not in {"auto", "coco", "simple"}:
             raise ValueError("evaluation.backend must be 'auto', 'coco', or 'simple'")

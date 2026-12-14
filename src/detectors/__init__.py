@@ -19,6 +19,7 @@ from src.detectors.fcos import FCOSDetector
 from src.detectors.registry import MODEL_REGISTRY, ModelRegistry, build_detector, register_detector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.yolo import YOLOAdapter
+from src.detectors.yolo26m import YOLO26mAdapter as YOLO26mAdapter
 
 __all__ = [
     "BaseDetectorAdapter",
