@@ -3,6 +3,8 @@
 The project uses a local four-class YOLO26m detector for UA-DETRAC. It fine-tunes a
 COCO backbone with MuSGD and progressive loss balancing. [Section 7](#7-local-verification) covers setup
 and CPU tests. [Section 8](#8-train-and-evaluate-on-ua-detrac) covers training and inference.
+The [verification report](yolo_verification.md) records the CPU checks, differences
+between the training presets and two known issues in assignment and prediction.
 
 ## Quick start: run the model on a MacBook CPU
 

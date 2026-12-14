@@ -83,6 +83,10 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-14 (Kiểm chứng YOLO26m tại `bbd1b2a`)
+- [Báo cáo kiểm chứng](yolo_verification.md) ghi kết quả 7 test YOLO26m, hai bước MuSGD có resume và kiểm tra CLI trên mẫu UA-DETRAC, SOICT. Chưa đánh giá GPU hoặc dữ liệu thật.
+- Đã tái hiện hai trường hợp cần lưu ý khi mọi CIoU của các ứng viên cùng bằng 0 sau khi chặn âm và khi đổi riêng `model.detections_per_img`. Giữ nguyên code, giới hạn 100 và cấu hình train.
+
 ### 2026-12-13 (YOLO26m dùng backbone pretrained)
 - [Preset YOLO26m](../configs/experiments/yolo26m.yaml) nạp các lớp 0–10 từ `weights/yolo26m.pt` chính thức của Ultralytics. [Bộ nạp](../src/models/yolo26m/pretrained_backbone.py) kiểm tra SHA-256. Backbone tiếp tục học, neck và head giữ nguyên cách khởi tạo.
 - Đã kiểm tra trên CPU với dữ liệu mẫu, đối chiếu P3–P5, chạy một bước MuSGD và nạp lại checkpoint khi thiếu file COCO. Chưa đo mAP trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md) và [notebook Kaggle](../notebooks/train_yolo26m_kaggle.ipynb).
