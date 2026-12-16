@@ -175,7 +175,7 @@ def test_transform_rejects_invalid_settings(kind: str, kwargs: dict) -> None:
 
 def test_detr_preparation_normalizes_once_before_zero_padding() -> None:
     from src.config import ModelConfig
-    from src.detectors.detr_common import build_detr_preprocess, prepare_detr_batch
+    from src.detectors.local.detr_common import build_detr_preprocess, prepare_detr_batch
 
     preprocess = build_detr_preprocess(ModelConfig(architecture="detr", min_size=2, max_size=3))
     values, mask, sizes = prepare_detr_batch([torch.ones(3, 2, 3)], preprocess, torch.device("cpu"))

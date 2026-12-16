@@ -14,7 +14,7 @@ from torch import Tensor, nn
 from src.config.model import ModelConfig
 from src.data.contracts import DetectionPrediction, TargetDict, TrainStepOutput, validate_targets
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr_common import build_detr_preprocess, prepare_detr_batch
+from src.detectors.local.detr_common import build_detr_preprocess, prepare_detr_batch
 from src.inference.detr.postprocess import DETRPostProcessor
 from src.ops.boxes import xyxy_to_normalized_cxcywh
 

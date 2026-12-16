@@ -15,7 +15,11 @@ from src.detectors import (
     YOLOAdapter,
     build_detector,
 )
-from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
+from src.detectors.reference.yolo import (
+    letterbox_images,
+    scale_boxes_from_letterbox,
+    targets_to_yolo_batch,
+)
 
 
 def test_registry_contains_integrated_detectors() -> None:
@@ -24,7 +28,7 @@ def test_registry_contains_integrated_detectors() -> None:
 
 
 def test_registry_builds_local_fcos_detector() -> None:
-    from src.detectors.fcos import FCOSDetector
+    from src.detectors.local.fcos import FCOSDetector
     from src.models.fcos import FCOS
 
     cfg = ModelConfig(

@@ -129,7 +129,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   nhận `num_classes` rõ ràng, không phụ thuộc config VOC. Forward nhận tensor đã normalize/pad,
   trả raw predictions và P3–P7. Theo review của người dùng, đã bỏ adapter FCOS Torchvision.
   Ngày 2026-12-04 đã nối target assignment, loss và decode/NMS qua `FCOSDetector`
-  trong `src/detectors/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
+  trong `src/detectors/local/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
   Theo refactor đã duyệt, `models/fcos` chỉ chứa kiến trúc; loss/assignment ở
   `training/fcos`, decode/postprocess ở `inference/fcos`, IoU/NMS/point geometry ở `ops`.
   Base, registry và các adapter còn lại ở `detectors`; factory import từ `src.detectors`.
@@ -142,8 +142,8 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   dùng DETR gốc tự viết với trainer và evaluator chung, theo cùng convention với FCOS/RetinaNet
   (refactor 2026-12-16): kiến trúc ở `src/models/detr/`, Hungarian matcher và loss ở
   `src/training/detr/`, decode ở `src/inference/detr/`, đổi box/GIoU ở `src/ops/boxes.py`,
-  đóng băng backbone qua `detectors/resnet_backbone.py` dùng chung; adapter Hugging Face tách
-  sang `detectors/detr_hf.py` làm tham chiếu. Có config SOICT và notebook Kaggle
+  đóng băng backbone qua `detectors/local/resnet.py` dùng chung; adapter Hugging Face tách
+  sang `detectors/reference/detr_hf.py` làm tham chiếu. Có config SOICT và notebook Kaggle
   (`--model detr`). Xem `docs/detr_usage.md`.
   Đã kiểm tra train, resume, evaluate và infer trên fixture UA-DETRAC bằng CPU.
   Loader UA-DETRAC nhận cấu trúc phẳng trên lab2 và cấu trúc lồng trên Kaggle.
@@ -152,7 +152,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   tự viết; là **baseline bổ sung** ngoài bốn kiến trúc của proposal (người dùng xác nhận 2026-12-07).
   ResNet50/FPN chuyển sang `src/models/backbones/` dùng chung với FCOS (state_dict FCOS không đổi);
   head ở `models/retinanet`, anchor/box coder ở `ops/anchors.py`, matcher/loss ở `training/retinanet`,
-  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/resnet_fpn.py` cùng FCOS.
+  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/local/resnet.py` cùng FCOS.
   Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
   để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
   `scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|all`. Xem `docs/retinanet_usage.md`.
@@ -415,7 +415,7 @@ Không tự bịa giá trị hyperparameter đã được duyệt, thời gian c
   import tuyệt đối dạng `from src.detectors import build_detector` và chạy CLI bằng
   `uv run python -m src.cli.<train|evaluate|benchmark|infer>`.
 - **Thêm model / biến thể mới:** đặt kiến trúc trong `src/models/`, detector kế thừa
-  `BaseDetectorAdapter` trong `src/detectors/`, gắn `@register_detector("<name>")`,
+  `BaseDetectorAdapter` trong `src/detectors/local/`, gắn `@register_detector("<name>")`,
   import trong `src/detectors/__init__.py` và thêm YAML trong `configs/experiments/`.
 - Ưu tiên code dễ đọc, các bước chạy rõ ràng và cấu hình có thể thay đổi.
 - Ưu tiên config và script phục vụ experiments có thể tái lập; giao diện demo chỉ

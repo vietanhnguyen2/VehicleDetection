@@ -5,8 +5,8 @@ from __future__ import annotations
 from torch import nn
 
 from src.config.model import ModelConfig
+from src.detectors.reference.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.registry import register_detector
-from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 
 
 def _build_torchvision_faster_rcnn(model_config: ModelConfig) -> nn.Module:

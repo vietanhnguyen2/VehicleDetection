@@ -10,10 +10,14 @@ from torch import Tensor
 from src.config.model import ModelConfig
 from src.data.contracts import DetectionPrediction, TargetDict, TrainStepOutput, validate_targets
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr_common import DC5_DETR_VARIANT, LOCAL_DETR_VARIANTS, prepare_detr_batch
-from src.detectors.detr_hf import DETRAdapter
+from src.detectors.local.detr_common import (
+    DC5_DETR_VARIANT,
+    LOCAL_DETR_VARIANTS,
+    prepare_detr_batch,
+)
+from src.detectors.local.resnet import ResNetBackboneDetector
+from src.detectors.reference.detr_hf import DETRAdapter
 from src.detectors.registry import register_detector
-from src.detectors.resnet_backbone import ResNetBackboneDetector
 from src.inference.detr.postprocess import DETRPostProcessor
 from src.models.detr.detr import DETR
 from src.ops.boxes import xyxy_to_normalized_cxcywh

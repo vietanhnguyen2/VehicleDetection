@@ -63,7 +63,7 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
         "src.data.ua_detrac.dataset",
         "src.data.ua_detrac.dataloader",
         "src.models.fcos.fcos",
-        "src.detectors.fcos",
+        "src.detectors.local.fcos",
         "src.ops.boxes",
         "src.ops.points",
         "src.training.fcos.target_assignment",
@@ -122,7 +122,7 @@ def test_retinanet_notebook_is_checked_in_and_differs_from_fcos_only_by_model() 
     assert retina == build_model_notebook(ROOT, model="retinanet")
     assert json.loads(NOTEBOOK_PATHS["retinanet"].read_text(encoding="utf-8")) == retina
     assert {
-        "src.detectors.retinanet",
+        "src.detectors.local.retinanet",
         "src.models.retinanet.retinanet",
         "src.ops.anchors",
         "src.training.retinanet.anchor_matching",
@@ -156,8 +156,8 @@ def test_detr_notebook_is_checked_in_with_detr_modules_configs_and_recipe() -> N
     assert detr == build_model_notebook(ROOT, model="detr")
     assert json.loads(NOTEBOOK_PATHS["detr"].read_text(encoding="utf-8")) == detr
     assert {
-        "src.detectors.detr",
-        "src.detectors.detr_common",
+        "src.detectors.local.detr",
+        "src.detectors.local.detr_common",
         "src.models.detr.detr",
         "src.training.detr.matcher",
         "src.training.detr.loss",
@@ -239,7 +239,7 @@ def run_role_cells(roles):
 run_role_cells(("module_setup", "source", "configs", "loader", "settings"))
 
 import src.config.experiment as exp_mod
-import src.detectors.{model} as fcos_mod
+import src.detectors.local.{model} as fcos_mod
 
 assert getattr(exp_mod, "__embedded_vd__", False) is True
 assert exp_mod.__file__.startswith("/__vd_embedded__/")

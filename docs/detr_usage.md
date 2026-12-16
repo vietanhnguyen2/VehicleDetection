@@ -7,7 +7,7 @@ Hungarian matching gán mỗi GT cho đúng một query, nên khi suy luận kh�
 anchor hay NMS.
 
 Triển khai cuối là bản tự viết. Adapter Hugging Face trong
-`src/detectors/detr_hf.py` chỉ giữ làm tham chiếu và dùng chung tiền xử lý
+`src/detectors/reference/detr_hf.py` chỉ giữ làm tham chiếu và dùng chung tiền xử lý
 cũng như decode với bản tự viết.
 
 ## Vị trí code
@@ -24,9 +24,9 @@ Cấu trúc theo cùng convention với FCOS và RetinaNet.
 | `src/training/detr/loss.py` | `DETRLoss`: cross-entropy (no-object weight 0,1), L1, GIoU cho decoder cuối và các tầng phụ |
 | `src/inference/detr/postprocess.py` | `DETRPostProcessor`: softmax (DETR gốc) hoặc sigmoid top-k (Deformable/RT-DETR), đổi box về pixel ảnh gốc |
 | `src/data/collate.py` | `batch_images_with_mask`: pad batch và tạo `pixel_mask` cho vùng ảnh thật |
-| `src/detectors/detr_common.py` | Tên biến thể local, tiền xử lý (`Resize` + `Normalize` dùng chung) |
-| `src/detectors/resnet_backbone.py` | `ResNetBackboneDetector`: đóng băng stage/BatchNorm dùng chung với FCOS và RetinaNet |
-| `src/detectors/detr.py` | `DETRDetector` và hàm registry `detr` (biến thể local → bản tự viết, còn lại → Hugging Face) |
+| `src/detectors/local/detr_common.py` | Tên biến thể local, tiền xử lý (`Resize` + `Normalize` dùng chung) |
+| `src/detectors/local/resnet.py` | `ResNetBackboneDetector`: đóng băng stage/BatchNorm dùng chung với FCOS và RetinaNet |
+| `src/detectors/local/detr.py` | `DETRDetector` và hàm registry `detr` (biến thể local → bản tự viết, còn lại → Hugging Face) |
 
 ## Thiết kế mặc định (theo paper)
 

@@ -9,9 +9,9 @@ import pytest
 @pytest.mark.parametrize(
     "first_module",
     [
-        "src.detectors.fcos",
-        "src.detectors.retinanet",
-        "src.detectors.yolo26m",
+        "src.detectors.local.fcos",
+        "src.detectors.local.retinanet",
+        "src.detectors.local.yolo26m",
         "src.training.fcos.loss",
         "src.training.retinanet.loss",
         "src.inference.fcos.postprocess",

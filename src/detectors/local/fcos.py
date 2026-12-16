@@ -9,8 +9,8 @@ from torch import Tensor
 
 from src.config.model import ModelConfig
 from src.data.contracts import DetectionPrediction, TargetDict, TrainStepOutput
+from src.detectors.local.resnet import ResNetFPNDetector
 from src.detectors.registry import register_detector
-from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.inference.fcos.postprocess import FCOSPostProcessor
 from src.models.fcos.fcos import FCOS
 from src.training.fcos.loss import FCOSLoss

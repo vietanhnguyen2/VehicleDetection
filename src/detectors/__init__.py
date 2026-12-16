@@ -1,31 +1,38 @@
-"""Multi-model detector adapters and registry.
+"""Detector adapters and the model registry.
 
-Importing this package registers all built-in architectures:
-  - `dummy`       : tiny pure-PyTorch detector for zero-download smoke tests
+Layout:
+  - `base.py`, `registry.py`: the shared detector contract and `build_detector`.
+  - `dummy.py`: tiny pure-PyTorch detector for zero-download smoke tests.
+  - `local/`: from-scratch detectors used in experiments (FCOS, RetinaNet, DETR, YOLO26m)
+    and their shared ResNet50 bases.
+  - `reference/`: library-backed adapters kept for comparison (Torchvision Faster R-CNN,
+    Hugging Face DETR family, Ultralytics YOLO).
+
+Importing this package registers every built-in architecture:
+  - `dummy`       : smoke-test detector
   - `faster_rcnn` : Torchvision Faster R-CNN (R50-FPN / R50-FPN-v2 / MobileNetV3-FPN)
-  - `fcos`        : local from-scratch FCOS (R50-FPN)
-  - `retinanet`   : local from-scratch RetinaNet (R50-FPN)
-  - `detr`        : local DETR (R50) and Hugging Face DETR-family references
+  - `fcos`        : local FCOS (R50-FPN)
+  - `retinanet`   : local RetinaNet (R50-FPN)
+  - `detr`        : local DETR (R50 / R50-DC5); other variants load Hugging Face checkpoints
   - `yolo`        : Ultralytics YOLOv8 / YOLO11
-  - `yolo26m`     : local from-scratch YOLO26m (MuSGD / ProgLoss, O2O inference)
+  - `yolo26m`     : local YOLO26m (MuSGD / ProgLoss, O2O inference)
 
-To add a new model or ablation variant, implement `BaseDetectorAdapter`, decorate
-with `@register_detector("<name>")`, and import its module here.
+To add a model, implement `BaseDetectorAdapter` in `local/`, decorate it with
+`@register_detector("<name>")` and import its module here.
 """
 
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import DETRDetector
-from src.detectors.detr_hf import DETRAdapter
 from src.detectors.dummy import DummyDetectorAdapter
-from src.detectors.faster_rcnn import FasterRCNNAdapter
-from src.detectors.fcos import FCOSDetector
+from src.detectors.local.detr import DETRDetector
+from src.detectors.local.fcos import FCOSDetector
+from src.detectors.local.resnet import ResNetBackboneDetector, ResNetFPNDetector
+from src.detectors.local.retinanet import RetinaNetDetector
+from src.detectors.local.yolo26m import YOLO26mAdapter
+from src.detectors.reference.detr_hf import DETRAdapter
+from src.detectors.reference.faster_rcnn import FasterRCNNAdapter
+from src.detectors.reference.torchvision_base import TorchvisionDetectionAdapter
+from src.detectors.reference.yolo import YOLOAdapter
 from src.detectors.registry import MODEL_REGISTRY, ModelRegistry, build_detector, register_detector
-from src.detectors.resnet_backbone import ResNetBackboneDetector
-from src.detectors.resnet_fpn import ResNetFPNDetector
-from src.detectors.retinanet import RetinaNetDetector
-from src.detectors.torchvision_base import TorchvisionDetectionAdapter
-from src.detectors.yolo import YOLOAdapter
-from src.detectors.yolo26m import YOLO26mAdapter
 
 __all__ = [
     "BaseDetectorAdapter",
