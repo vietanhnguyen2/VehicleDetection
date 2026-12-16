@@ -174,9 +174,11 @@ def test_transform_rejects_invalid_settings(kind: str, kwargs: dict) -> None:
 
 
 def test_detr_preparation_normalizes_once_before_zero_padding() -> None:
-    from src.detectors.detr import prepare_detr_inputs
+    from src.config import ModelConfig
+    from src.detectors.local.detr_common import build_detr_preprocess, prepare_detr_batch
 
-    values, mask, sizes = prepare_detr_inputs([torch.ones(3, 2, 3)], device=torch.device("cpu"))
+    preprocess = build_detr_preprocess(ModelConfig(architecture="detr", min_size=2, max_size=3))
+    values, mask, sizes = prepare_detr_batch([torch.ones(3, 2, 3)], preprocess, torch.device("cpu"))
     expected = torch.tensor([(1 - 0.485) / 0.229, (1 - 0.456) / 0.224, (1 - 0.406) / 0.225])
     torch.testing.assert_close(values[0, :, 0, 0], expected)
     assert torch.count_nonzero(values[:, :, 2:, :]) == 0

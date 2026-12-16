@@ -19,7 +19,7 @@ from PIL import Image
 from src.config import ExperimentConfig, ModelConfig
 from src.data.collate import batch_images
 from src.data.transform import Normalize, ToTensor
-from src.detectors.fcos import FCOSDetector
+from src.detectors.local.fcos import FCOSDetector
 from src.inference.fcos.postprocess import FCOSPostProcessor
 from src.training.trainer import Trainer
 

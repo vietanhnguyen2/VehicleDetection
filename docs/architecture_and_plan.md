@@ -94,7 +94,7 @@ ExperimentConfig (YAML + CLI overrides)
 
 ### Cách thêm 1 model mới hoặc biến thể cải tiến (ví dụ cho Phase 5 Ablation)
 
-1. Đặt kiến trúc mạng trong `src/models/`. Tạo detector trong `src/detectors/<ten_model>.py`, kế thừa `BaseDetectorAdapter` và gắn `@register_detector("<ten_model>")`.
+1. Đặt kiến trúc mạng trong `src/models/`. Tạo detector trong `src/detectors/local/<ten_model>.py`, kế thừa `BaseDetectorAdapter` và gắn `@register_detector("<ten_model>")`.
 2. Import detector trong `src/detectors/__init__.py` để tự động đăng ký vào `MODEL_REGISTRY`. Assignment/loss đặt trong `src/training/<ten_model>/`, decode/postprocess trong `src/inference/<ten_model>/`, ops dùng chung trong `src/ops/`.
 3. Tạo file cấu hình mới `configs/experiments/<ten_thi_nghiem>.yaml` với `model.architecture: <ten_model>`.
 4. Chạy thẳng qua CLI chung — **không cần sửa bất kỳ dòng nào trong `Trainer`, `DetectionEvaluator` hay `benchmark.py`**:

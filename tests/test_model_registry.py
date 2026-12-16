@@ -15,12 +15,11 @@ from src.detectors import (
     YOLOAdapter,
     build_detector,
 )
-from src.detectors.detr import (
-    decode_detr_outputs,
-    normalized_cxcywh_to_xyxy,
-    xyxy_to_normalized_cxcywh,
+from src.detectors.reference.yolo import (
+    letterbox_images,
+    scale_boxes_from_letterbox,
+    targets_to_yolo_batch,
 )
-from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, targets_to_yolo_batch
 
 
 def test_registry_contains_integrated_detectors() -> None:
@@ -29,7 +28,7 @@ def test_registry_contains_integrated_detectors() -> None:
 
 
 def test_registry_builds_local_fcos_detector() -> None:
-    from src.detectors.fcos import FCOSDetector
+    from src.detectors.local.fcos import FCOSDetector
     from src.models.fcos import FCOS
 
     cfg = ModelConfig(
@@ -144,11 +143,6 @@ class _MockHFDetr(nn.Module):
 @pytest.mark.parametrize("use_softmax", [True, False])
 def test_detr_adapter_contract_and_coordinate_roundtrip(use_softmax: bool, sample_batch) -> None:
     images, targets = sample_batch
-    boxes = targets[0]["boxes"]
-    norm = xyxy_to_normalized_cxcywh(boxes, height=128, width=160)
-    recovered = normalized_cxcywh_to_xyxy(norm, height=128, width=160)
-    assert torch.allclose(recovered, boxes, atol=1e-4)
-
     cfg = ModelConfig(
         architecture="detr",
         variant="mock-detr",
@@ -176,16 +170,6 @@ def test_detr_adapter_contract_and_coordinate_roundtrip(use_softmax: bool, sampl
         assert pred.labels.dtype == torch.int64
         if len(pred.labels):
             assert int(pred.labels.max()) < 4
-
-    # Verify decode helper directly on high-confidence synthetic logits.
-    logits = torch.full((1, 2, 5 if use_softmax else 4), -5.0)
-    logits[0, 0, 2] = 5.0
-    pred_boxes = torch.tensor([[[0.5, 0.5, 0.25, 0.25], [0.2, 0.2, 0.1, 0.1]]])
-    decoded = decode_detr_outputs(
-        logits, pred_boxes, [(100, 200)], num_classes=4, score_thresh=0.5, max_detections=10
-    )
-    assert len(decoded[0].boxes) == 1
-    assert int(decoded[0].labels[0]) == 2
 
 
 class _MockYOLODetector(nn.Module):

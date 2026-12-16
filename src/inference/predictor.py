@@ -14,7 +14,7 @@ from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import LOCAL_DETR_VARIANTS
+from src.detectors.local.detr_common import LOCAL_DETR_VARIANTS
 from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 

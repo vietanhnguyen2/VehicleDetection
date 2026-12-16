@@ -40,7 +40,7 @@ VehicleDetection/
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, registry (`dummy`, `ua_detrac`, `soict`)
 │   ├── models/                      # Kiến trúc mạng: `backbones/` dùng chung, `fcos/`, `retinanet/`, `detr/`, `yolo26m/`
-│   ├── detectors/                   # Base (`BaseDetectorAdapter`, `ResNetFPNDetector`), registry và detector adapters
+│   ├── detectors/                   # Base, registry; `local/` detector tự viết, `reference/` adapter thư viện
 │   ├── ops/                         # Point grids, anchors, IoU, NMS và loss dùng chung
 │   ├── training/                    # Trainer chung, MuSGD và target assignment/loss theo model
 │   ├── evaluation/                  # DetectionEvaluator (COCO/simple, ignore D6, subgroups D4-D5), speed benchmarker & model benchmark
@@ -96,11 +96,11 @@ uv run python -m src.cli.train --config configs/experiments/smoke_dummy.yaml
 ### 2. Chạy thử FCOS tự viết với dữ liệu giả
 
 FCOS dùng kiến trúc trong `src/models/fcos/`, loss trong `src/training/fcos/`,
-postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/fcos.py`.
+postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/local/fcos.py`.
 Xem [hướng dẫn FCOS](docs/fcos_usage.md) để train UA-DETRAC.
 RetinaNet tự viết dùng chung ResNet50/FPN trong `src/models/backbones/`; xem
 [hướng dẫn RetinaNet](docs/retinanet_usage.md). Notebook Kaggle standalone được
-sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|all`.
+sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|all`.
 
 ```bash
 uv run python -m src.cli.train \

@@ -9,8 +9,8 @@ from torch import Tensor
 
 from src.config.model import ModelConfig
 from src.data.contracts import DetectionPrediction, TargetDict, TrainStepOutput
+from src.detectors.local.resnet import ResNetFPNDetector
 from src.detectors.registry import register_detector
-from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.inference.retinanet.postprocess import RetinaNetPostProcessor
 from src.models.retinanet.retinanet import RetinaNet
 from src.ops.anchors import AnchorGenerator, BoxCoder, octave_anchor_sizes

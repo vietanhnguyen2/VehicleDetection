@@ -2,7 +2,7 @@
 
 FCOS dùng ResNet50, FPN, head, target assignment, loss và postprocess từ code
 standalone của người dùng, điều chỉnh theo contracts của project. Không dùng
-detector hoặc NMS dựng sẵn của Torchvision. `FCOSDetector` trong `src/detectors/fcos.py`
+detector hoặc NMS dựng sẵn của Torchvision. `FCOSDetector` trong `src/detectors/local/fcos.py`
 gọi trực tiếp kiến trúc `FCOS` để nối với trainer/evaluator dùng chung.
 
 ## Vị trí code

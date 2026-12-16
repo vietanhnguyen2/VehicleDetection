@@ -1,4 +1,4 @@
-"""Bipartite matching and set losses for the original DETR."""
+"""Set-prediction loss for the final and auxiliary DETR decoder outputs."""
 
 from __future__ import annotations
 
@@ -10,78 +10,65 @@ from torch import Tensor, nn
 
 from src.data.contracts import TargetDict, TrainStepOutput
 from src.models.detr.detr import DETRPrediction
-
-
-def center_to_corners(boxes: Tensor) -> Tensor:
-    """Convert normalized center-size boxes to corners without clipping."""
-    center, half_size = boxes[..., :2], boxes[..., 2:] / 2
-    return torch.cat((center - half_size, center + half_size), dim=-1)
-
-
-@torch.no_grad()
-def match_predictions(
-    logits: Tensor, boxes: Tensor, target: TargetDict,
-) -> tuple[Tensor, Tensor]:
-    """Assign a distinct query to each target when enough queries are available."""
-    from scipy.optimize import linear_sum_assignment
-    from torchvision.ops import generalized_box_iou
-
-    labels, target_boxes = target["labels"], target["boxes"]
-    if labels.numel() == 0:
-        empty = labels.new_empty((0,))
-        return empty, empty
-
-    class_cost = -logits.softmax(dim=-1)[:, labels]
-    box_cost = torch.cdist(boxes, target_boxes, p=1)
-    giou = generalized_box_iou(center_to_corners(boxes), center_to_corners(target_boxes))
-    cost = class_cost + 5 * box_cost - 2 * giou
-    query_indices, target_indices = linear_sum_assignment(cost.cpu().numpy())
-    return (
-        torch.as_tensor(query_indices, device=labels.device),
-        torch.as_tensor(target_indices, device=labels.device),
-    )
+from src.ops.boxes import box_cxcywh_to_xyxy
+from src.ops.losses import giou_loss_xyxy
+from src.training.detr.matcher import HungarianMatcher
 
 
 class DETRLoss(nn.Module):
-    """Combine class CE, L1 and generalized IoU for final and auxiliary heads."""
+    """Combine class cross-entropy, L1 and GIoU losses after Hungarian matching.
 
-    def __init__(self, num_classes: int) -> None:
+    The no-object class uses weight `no_object_weight`; box losses are summed over
+    matched pairs and divided by the number of targets in the batch.
+    """
+
+    def __init__(
+        self,
+        num_classes: int,
+        *,
+        matcher: HungarianMatcher | None = None,
+        no_object_weight: float = 0.1,
+        l1_weight: float = 5.0,
+        giou_weight: float = 2.0,
+    ) -> None:
+        """Set the matcher, no-object class weight and box loss weights."""
         super().__init__()
         self.no_object = num_classes
+        self.matcher = matcher if matcher is not None else HungarianMatcher()
+        self.l1_weight = l1_weight
+        self.giou_weight = giou_weight
         class_weights = torch.ones(num_classes + 1)
-        class_weights[-1] = 0.1
+        class_weights[-1] = no_object_weight
         self.register_buffer("class_weights", class_weights, persistent=False)
 
     def _layer_loss(
         self, prediction: DETRPrediction, targets: Sequence[TargetDict], normalizer: int,
     ) -> dict[str, Tensor]:
-        from torchvision.ops import generalized_box_iou_loss
-
         logits = prediction["logits"].float()
         boxes = prediction["boxes"].float()
         classes = torch.full(logits.shape[:2], self.no_object, dtype=torch.long, device=logits.device)
         matched_boxes = []
         matched_targets = []
         for index, target in enumerate(targets):
-            query_indices, target_indices = match_predictions(logits[index], boxes[index], target)
+            query_indices, target_indices = self.matcher(logits[index], boxes[index], target)
             classes[index, query_indices] = target["labels"][target_indices]
             matched_boxes.append(boxes[index, query_indices])
             matched_targets.append(target["boxes"][target_indices])
 
         predicted = torch.cat(matched_boxes)
         expected = torch.cat(matched_targets)
+        giou = giou_loss_xyxy(box_cxcywh_to_xyxy(predicted), box_cxcywh_to_xyxy(expected))
         return {
             "classification": F.cross_entropy(logits.transpose(1, 2), classes, self.class_weights),
-            "box_l1": 5 * F.l1_loss(predicted, expected, reduction="sum") / normalizer,
-            "box_giou": 2 * generalized_box_iou_loss(
-                center_to_corners(predicted), center_to_corners(expected), reduction="sum",
-            ) / normalizer,
+            "box_l1": self.l1_weight * F.l1_loss(predicted, expected, reduction="sum") / normalizer,
+            "box_giou": self.giou_weight * giou.sum() / normalizer,
         }
 
     def forward(
         self, prediction: DETRPrediction, auxiliary: Sequence[DETRPrediction],
         targets: Sequence[TargetDict],
     ) -> TrainStepOutput:
+        """Return the total loss and every named loss term, including auxiliary layers."""
         normalizer = max(sum(len(target["labels"]) for target in targets), 1)
         losses = self._layer_loss(prediction, targets, normalizer)
         for index, layer_prediction in enumerate(auxiliary):

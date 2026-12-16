@@ -7,11 +7,11 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** DETR gốc với ResNet-50 đã nối vào pipeline trên nhánh `feat/detr-from-scratch`. Config `configs/experiments/detr_r50.yaml` chọn model tự viết và dataset UA-DETRAC.
+- **Giai đoạn hiện tại:** DETR tự viết đã merge vào `dev` (PR #17). Nhánh `refactor/detr-convention` sắp xếp lại DETR theo convention FCOS/RetinaNet, thêm config SOICT và notebook Kaggle; xem `docs/detr_usage.md`.
 - **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy`, `ua_detrac` và `soict`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML, SOICT đọc COCO JSON (Roboflow export). UA-DETRAC nhận cả cấu trúc phẳng trên lab2 lẫn cấu trúc lồng trên Kaggle.
 - **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS và RetinaNet dùng chung `ResNetFPNDetector` (`Resize(min_size, max_size)` giữ tỉ lệ — giữ nguyên kích thước với preset 540×960 UA-DETRAC và 720×1280 SOICT — + `Normalize()` rồi padding theo batch, `predict()` quy đổi tọa độ box về ảnh gốc).
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
-- **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
+- **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/local/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry ở `detectors/`, detector tự viết ở `detectors/local/`, adapter thư viện ở `detectors/reference/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
 - **Baseline DETR:** Trên UA-DETRAC thật, lượt lab2 dừng theo early stopping ở bước 12.000. mAP validation tốt nhất 0,0103%, chưa có kết quả đánh giá trên test.
 - **RetinaNet (nhánh `feat/retinanet-from-scratch`, PR vào `dev`):** baseline bổ sung; model, anchor, matcher, loss, postprocess, detector, config UA-DETRAC/SOICT và notebook `notebooks/train_retinanet_kaggle.ipynb` đã xong và kiểm chứng trên CPU; chờ review rồi chạy Kaggle. Xem `docs/retinanet_usage.md`.
 - **Việc tiếp theo:**
@@ -86,6 +86,15 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-16 (DETR theo convention FCOS/RetinaNet, nhánh `refactor/detr-convention`)
+- Người dùng yêu cầu refactor DETR theo convention của FCOS/RetinaNet sau khi merge PR #17.
+- Tách `training/detr/` (`HungarianMatcher`, `DETRLoss`), `inference/detr/postprocess.py` (`DETRPostProcessor`); đổi box và GIoU chuyển vào `ops/boxes.py`, GIoU loss dùng `ops/losses.py`; `batch_images_with_mask` trong `data/collate.py`; tiền xử lý dùng `Resize`/`Normalize` chung.
+- Đóng băng stage/BatchNorm chuyển từ model lên detector qua base mới `ResNetBackboneDetector` (dùng chung với `ResNetFPNDetector`); DETR mặc định train 3 stage và đóng băng BN như trước. Adapter Hugging Face tách sang `detectors/reference/detr_hf.py`.
+- Sắp xếp lại `src/detectors/` theo yêu cầu người dùng: `local/` chứa detector tự viết (FCOS, RetinaNet, DETR, YOLO26m) và base ResNet (`local/resnet.py`, gộp `resnet_backbone.py` + `resnet_fpn.py`); `reference/` chứa adapter Torchvision/Hugging Face/Ultralytics. Tên registry và `from src.detectors import ...` giữ nguyên; chỉ đổi đường import nội bộ.
+- Thêm `configs/experiments/detr_r50_soict.yaml` (model/recipe như bản UA-DETRAC, dữ liệu theo config SOICT của RetinaNet, chưa tune) và notebook `notebooks/train_detr_kaggle.ipynb` (LR 1e-4, 20.000 iteration).
+- Kiểm chứng không đổi hành vi bằng so sánh trước/sau trên cùng input và seed (R50 trainable 3 và 0, DC5 trainable 5): khởi tạo, `requires_grad`, chế độ BN, loss và prediction khớp; gradient lệch tương đối tối đa 2,6e-6 do GIoU loss đổi implementation; state_dict giữ nguyên. Chỉ kiểm tra trên CPU, chưa train lại trên dữ liệu thật.
+- Khác biệt nhỏ còn lại: resize lấy kích thước bằng `int()` như `Resize` dùng chung thay vì `round()`; chỉ ảnh hưởng khi ảnh cần resize và kích thước lẻ (preset 540×960 và 720×1280 không resize).
 
 ### 2026-12-13 (benchmark mô hình đã train)
 - Người dùng đặt kết quả train FCOS/RetinaNet (UA-DETRAC và SOICT) trong `result/` (không commit) và cần bảng mAP@0.5, số tham số, thời gian suy luận trung bình mỗi ảnh (kèm p50/p99, FPS) cho mọi mô hình, chạy trên Kaggle.

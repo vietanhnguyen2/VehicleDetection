@@ -414,7 +414,7 @@ This preset keeps the project learning-rate schedule when fine-tuning the COCO b
 | [Geometry](../src/models/yolo26m/geometry.py) | Point grids, box decoding and CIoU |
 | [Assignment](../src/training/yolo26m/target_assignment.py) | TAL and STAL |
 | [Loss](../src/training/yolo26m/loss.py) | Computes three terms per branch and combines them |
-| [Adapter](../src/detectors/yolo26m.py) | Padding, ProgLoss weights and NMS-free prediction |
+| [Adapter](../src/detectors/local/yolo26m.py) | Padding, ProgLoss weights and NMS-free prediction |
 | [Trainer](../src/training/trainer.py) | Updates training progress, logs metrics and saves checkpoints |
 
 The adapter takes RGB images in `[0, 1]` and pads the right and bottom edges with zeros
