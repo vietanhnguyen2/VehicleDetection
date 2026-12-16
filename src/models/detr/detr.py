@@ -9,8 +9,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
+from src.models.backbones.resnet50 import ResNet50
 from src.models.detr.transformer import DETRDecoderLayer, DETREncoderLayer
-from src.models.fcos.resnet50 import ResNet50
 
 
 class DETRPrediction(TypedDict):

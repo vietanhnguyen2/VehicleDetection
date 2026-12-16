@@ -13,6 +13,11 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
 - **Baseline DETR:** Trên UA-DETRAC thật, lượt lab2 dừng theo early stopping ở bước 12.000. mAP validation tốt nhất 0,0103%, chưa có kết quả đánh giá trên test.
+- **RetinaNet (nhánh `feat/retinanet-from-scratch`, PR vào `dev`):** baseline bổ sung; model, anchor, matcher, loss, postprocess, detector, config UA-DETRAC/SOICT và notebook `notebooks/train_retinanet_kaggle.ipynb` đã xong và kiểm chứng trên CPU; chờ review rồi chạy Kaggle. Xem `docs/retinanet_usage.md`.
+- **Việc tiếp theo:**
+  0. Review PR RetinaNet, chạy `smoke_test` rồi train thật trên Kaggle (UA-DETRAC và SOICT).
+  1. Người dùng review phần tích hợp train/predict FCOS và chạy thử dữ liệu thật trên Kaggle/server.
+  2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
 - **Đã được người dùng duyệt:** commit/push kiến trúc, tiếp tục train/predict, refactor toàn bộ theo cách tách chức năng, kiểm chứng cuối và tách commit theo ý nghĩa tại local (chưa yêu cầu push/PR).
 - **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
@@ -81,6 +86,50 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-13 (benchmark mô hình đã train)
+- Người dùng đặt kết quả train FCOS/RetinaNet (UA-DETRAC và SOICT) trong `result/` (không commit) và cần bảng mAP@0.5, số tham số, thời gian suy luận trung bình mỗi ảnh (kèm p50/p99, FPS) cho mọi mô hình, chạy trên Kaggle.
+- Thêm `src/evaluation/model_benchmark.py` và CLI `src/cli/compare.py`: tìm run theo `resolved_config.json` + `checkpoints/best_weights.pth`, đánh giá batch size 1 và đo giờ từng ảnh trong cùng lượt; GFLOPs, peak VRAM; mỗi lần một mô hình, lỗi OOM của một mô hình không dừng các mô hình khác.
+- Thêm `scripts/build_kaggle_benchmark_notebook.py` → `notebooks/benchmark_models_kaggle.ipynb`; tách `LOADER_CORE_SOURCE` trong builder notebook train (nội dung notebook train không đổi ngoài manifest module mới). Hướng dẫn: `docs/benchmark_usage.md`.
+- Kiểm chứng tại local (CPU, không có dataset thật): chạy notebook bằng nbconvert với weight thật FCOS/RetinaNet SOICT trên ảnh giả 1280×720 — nạp weight strict OK, 36.25M/36.39M tham số; run UA-DETRAC báo lỗi đúng khi thiếu dataset. Chưa chạy trên GPU/dataset thật.
+
+### 2026-12-07 (RetinaNet — triển khai và kiểm chứng CPU, chờ review)
+- Người dùng phụ trách train RetinaNet trên Kaggle (UA-DETRAC `bratjay/ua-detrac-orig` và SOICT `phamduccuong05/soict-hackathon-coco`), mỗi model một notebook, đổi dataset qua `SETTINGS`. Người dùng duyệt 4 quyết định: (1) chuyển ResNet50/FPN sang `src/models/backbones/`; (2) smooth L1 mặc định, đổi được sang L1/GIoU; (3) recipe train giữ y FCOS, anchor mặc định theo paper; (4) tổng quát builder notebook.
+- Người dùng xác nhận RetinaNet là baseline bổ sung, không thay kiến trúc nào trong proposal; yêu cầu chia commit theo chức năng, push và mở PR vào `dev`.
+- Thêm `src/ops/losses.py` (focal loss dùng chung với FCOS, GIoU XYXY) và `detectors/resnet_fpn.py` (resize/normalize/pad và đóng băng stage/BN dùng chung). FCOS chỉ đổi đường import và lớp cha; toàn bộ test FCOS pass.
+- `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`; `build_fcos_kaggle_notebook.py` giữ lại làm wrapper. Notebook FCOS build lại: mọi cell ngoài module nhúng giống hệt bản trước.
+- Đối chiếu Torchvision 0.29.2 (chỉ trong test): anchor khớp tuyệt đối; box coder, matcher, focal loss, L1/smooth L1/GIoU loss (batch 1) và postprocess khớp. Khác biệt có chủ đích: stride danh nghĩa cho P6/P7, chuẩn hóa loss theo batch, β smooth L1 = 1/9 (Torchvision β=1.0), bỏ box diện tích 0 sau clip.
+- Kiểm tra: 238 test pass, 1 skip có sẵn (thiếu dữ liệu SOICT local), gồm chạy notebook RetinaNet/FCOS ở môi trường cô lập; `ruff check src tests scripts` và `git diff --check` pass; CLI train 4 iteration trên dữ liệu giả. Dùng venv tạm torch 2.15.0+cpu vì `uv sync` bản CUDA quá chậm. Chưa chạy dữ liệu thật, GPU/AMP hay đánh giá hội tụ.
+### 2026-12-13 (GUI demo đèn giao thông, nhánh `feat/traffic-logic` + `feat/traffic-ui`)
+- `feat/traffic-logic` (từ `dev`): chỉ logic tính chu kỳ (`src/traffic/`). `feat/traffic-ui` (từ nhánh logic): GUI.
+  Chạy với YOLO26m đã train cần thêm code từ `feat/yolo26m-from-scratch`; demo `--mock` không cần.
+- Thêm `src/traffic/` (tính chu kỳ 2 pha từ số xe) và `src/gui/`
+  (server HTTP stdlib + trang tĩnh bố cục dấu cộng). Hướng dẫn chạy: README mục "Demo GUI".
+- Model nạp qua `DetectorPredictor.from_config` nên dùng được mọi detector trong registry.
+- Weights: Kaggle dataset `ghosteater1311/yolo26m-musgd`, file `yolo26m-ua-detrac-musgd.pth`
+  (tải về `checkpoints/`, ngoài Git). Nạp strict thành công; Mac MPS ~0,063 s/frame 960×540.
+- Frame demo: tải mẫu từ Kaggle `bratjay/ua-detrac-orig` vào `data/demo/` (mỗi 4 frame lấy 1, nên `--fps 6.25`).
+- Đã chạy GUI (bản logic cũ theo từng frame) với weights thật trên MVI_40701 (13 xe → xanh 36 s). Chưa đánh giá
+  chất lượng detector; demo không phải bằng chứng đèn thích ứng tốt hơn đèn chu kỳ cố định.
+- Đổi demo thành **một chu kỳ**: chạy model trên 4 video → số xe TB mỗi frame từng hướng → `plan_cycle()`
+  tính xanh/vàng/đỏ cho chu kỳ tiếp theo → trang chạy chu kỳ đó một lần → phát lại video có box
+  rồi hiện bảng số xe TB. Bỏ bộ điều khiển mô phỏng theo từng frame.
+  Trang không còn form cấu hình; thông số lấy từ tham số dòng lệnh của server.
+- Thêm chế độ `--mock` (`src/gui/mock.py`): frame tổng hợp + detector giả phát lại box, để demo chạy
+  không cần dataset/weights; model thật gắn vào sau qua `--config/--weights`.
+- Còn mở: số xe hiện là "số xe trong khung hình", chưa có tracking/đếm qua vạch; chưa có mô phỏng
+  để so với đèn chu kỳ cố định.
+### 2026-12-14 (Kiểm chứng YOLO26m tại `bbd1b2a`)
+- [Báo cáo kiểm chứng](yolo_verification.md) ghi kết quả 7 test YOLO26m, hai bước MuSGD có resume và kiểm tra CLI trên mẫu UA-DETRAC, SOICT. Chưa đánh giá GPU hoặc dữ liệu thật.
+- Đã tái hiện hai trường hợp cần lưu ý khi mọi CIoU của các ứng viên cùng bằng 0 sau khi chặn âm và khi đổi riêng `model.detections_per_img`. Giữ nguyên code, giới hạn 100 và cấu hình train.
+
+### 2026-12-13 (YOLO26m dùng backbone pretrained)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) nạp các lớp 0–10 từ `weights/yolo26m.pt` chính thức của Ultralytics. [Bộ nạp](../src/models/yolo26m/pretrained_backbone.py) kiểm tra SHA-256. Backbone tiếp tục học, neck và head giữ nguyên cách khởi tạo.
+- Đã kiểm tra trên CPU với dữ liệu mẫu, đối chiếu P3–P5, chạy một bước MuSGD và nạp lại checkpoint khi thiếu file COCO. Chưa đo mAP trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md) và [notebook Kaggle](../notebooks/train_yolo26m_kaggle.ipynb).
+
+### 2026-12-12 (YOLO26m trên nhánh `feat/yolo26m-from-scratch`)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) dùng MuSGD, ProgLoss theo bước cập nhật thành công, BatchNorm mới và ngưỡng confidence riêng cho đánh giá (0.001) và suy luận (0.25). Giữ giới hạn 100 detection/ảnh.
+- Kiểm tra bằng dữ liệu mẫu trên CPU gồm hai bước MuSGD, lưu và nạp lại checkpoint giữa hai bước, đánh giá và suy luận. Cấu hình mới cần chạy riêng trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md).
 
 ### 2026-12-07 (DETR gốc trên UA-DETRAC)
 

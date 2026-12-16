@@ -92,6 +92,9 @@ uv run python -m src.cli.train --config configs/experiments/smoke_dummy.yaml
 FCOS dùng kiến trúc trong `src/models/fcos/`, loss trong `src/training/fcos/`,
 postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/fcos.py`.
 Xem [hướng dẫn FCOS](docs/fcos_usage.md) để train UA-DETRAC.
+RetinaNet tự viết dùng chung ResNet50/FPN trong `src/models/backbones/`; xem
+[hướng dẫn RetinaNet](docs/retinanet_usage.md). Notebook Kaggle standalone được
+sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|all`.
 
 ```bash
 uv run python -m src.cli.train \
@@ -147,6 +150,57 @@ uv run python -m src.cli.infer \
 uv run ruff check src tests
 uv run pytest
 ```
+
+### 5. Demo GUI đèn giao thông thích ứng
+
+Web GUI chạy local (`src/gui/`), bố cục dấu cộng: 4 hướng Bắc/Nam/Đông/Tây và ngã tư ở giữa.
+Demo gồm **một chu kỳ** (model không chạy realtime):
+
+1. Model chạy trên 4 video, đếm số xe từng frame; trang phát video gốc (chưa vẽ box).
+2. Từ số xe TB mỗi frame của từng hướng, `src/traffic/controller.py` tính chu kỳ tiếp theo: pha Bắc–Nam rồi
+   Đông–Tây, mỗi pha Xanh → Vàng 3 s → Đỏ toàn phần 1 s, với
+   `xanh = min(60, 10 + 2 × số xe TB của hướng đông hơn trong pha)` (làm tròn giây).
+   Trang hiện bảng kế hoạch rồi chạy đúng chu kỳ đó một lần trên ngã tư, kèm đếm ngược.
+3. Phát lại 4 video có bounding box và số xe từng frame; phát xong hiện bảng số xe trung bình mỗi hướng. Hết demo.
+
+Chạy ngay bằng **dữ liệu giả** (không cần dataset hay weights): `--mock` tự sinh 4 thư mục frame
+tổng hợp vào `data/mock/` (lần đầu, khoảng 5 s) và dùng `MockPredictor` phát lại box đã lưu khi sinh frame.
+Bắc–Nam được cho đông xe hơn Đông–Tây để hai pha có thời gian xanh khác nhau.
+
+```bash
+python -m src.gui.server --mock      # mở http://127.0.0.1:8000 rồi bấm Process
+python -m src.gui.mock --out data/mock --frames 600 --fps 10   # sinh lại dữ liệu giả nếu cần
+```
+
+Trang chỉ có nút Process; nguồn, FPS, stride, ngưỡng score đặt bằng tham số dòng lệnh khi khởi động
+server (`python -m src.gui.server --help`), thời gian đèn dùng mặc định của `SignalTiming`.
+
+Gắn model thật: bỏ `--mock`, truyền `--config` + `--weights` và thư mục frame/video cho từng hướng.
+Server chỉ cần đối tượng có `predict_image(image, score_thresh=...)` trả về `(ảnh, DetectionPrediction)`
+như `DetectorPredictor` (xem `src/gui/mock.py`).
+
+```bash
+# Weights YOLO26m đã train (Kaggle) và vài frame UA-DETRAC mẫu; cả hai nằm ngoài Git.
+# Config yolo26m.yaml và code YOLO26m nằm trên nhánh feat/yolo26m-from-scratch.
+kaggle datasets download ghosteater1311/yolo26m-musgd -f yolo26m-ua-detrac-musgd.pth -p checkpoints
+kaggle datasets download bratjay/ua-detrac-orig -f DETRAC-Images/DETRAC-Images/MVI_40701/img00001.jpg -p data/demo  # lặp cho từng frame cần
+
+IMG=data/demo/DETRAC-Images/DETRAC-Images
+uv run --group train python -m src.gui.server \
+  --config configs/experiments/yolo26m.yaml \
+  --weights checkpoints/yolo26m-ua-detrac-musgd.pth --device mps \
+  --stride 1 --fps 6.25 \
+  --north $IMG/MVI_40701 --south $IMG/MVI_40771 --east $IMG/MVI_40851 --west $IMG/MVI_39031
+# mở http://127.0.0.1:8000 rồi bấm Process
+```
+
+`--device`: `mps` trên Mac, `cuda` trên máy có GPU NVIDIA, `cpu` nếu không có. `--fps` là tốc độ
+của chuỗi frame đã lấy mẫu (UA-DETRAC 25 fps, lấy mỗi 4 frame → 6.25).
+
+Nguồn mỗi hướng là thư mục frame (như UA-DETRAC) hoặc file video (cần cài thêm `opencv-python`).
+Dùng được với mọi detector đăng ký trong `src.detectors` (config + weights tương ứng);
+không có `--weights` thì model chạy với trọng số chưa train. "Số xe" là số xe detector thấy
+trong khung hình, chỉ là ước lượng nhu cầu, không phải số xe đếm qua vạch hay hàng chờ.
 
 ## Quy trình đóng góp (Git Workflow)
 

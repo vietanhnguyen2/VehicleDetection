@@ -25,6 +25,7 @@ EXPERIMENTS_DIR = Path(__file__).resolve().parent.parent / "configs" / "experime
         "fcos_r50_fpn.yaml",
         "detr_r50.yaml",
         "yolo11m.yaml",
+        "yolo26m.yaml",
     ],
 )
 def test_all_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:

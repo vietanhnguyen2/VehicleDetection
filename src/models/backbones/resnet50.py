@@ -1,4 +1,4 @@
-"""ResNet-50 backbone reused from the standalone FCOS implementation."""
+"""ResNet-50 backbone shared by the local FCOS and RetinaNet detectors."""
 
 from __future__ import annotations
 
