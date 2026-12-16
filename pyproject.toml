@@ -26,6 +26,7 @@ dev = [
 train = [
     "matplotlib",
     "pycocotools",
+    "scipy",
     "torch>=2.2",
     "torchvision>=0.17",
 ]

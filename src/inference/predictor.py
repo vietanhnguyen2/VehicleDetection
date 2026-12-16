@@ -14,6 +14,7 @@ from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
 from src.detectors.base import BaseDetectorAdapter
+from src.detectors.detr import LOCAL_DETR_VARIANTS
 from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 
@@ -88,11 +89,12 @@ class DetectorPredictor:
             raise FileNotFoundError(f"Weights file not found: {weights_path}")
         target_device = torch.device(device or config.resolve_device())
         model_config = config.model
-        if weights_path is not None and model_config.architecture in {
-            "fcos",
-            "retinanet",
-            "yolo26m",
-        }:
+        is_local_detr = (
+            model_config.architecture == "detr" and model_config.variant.lower() in LOCAL_DETR_VARIANTS
+        )
+        if weights_path is not None and (
+            model_config.architecture in {"fcos", "retinanet", "yolo26m"} or is_local_detr
+        ):
             # Local weights already include the full model; skip external backbone loading.
             model_config = replace(model_config, pretrained=False, pretrained_backbone=False)
         model = build_detector(model_config)

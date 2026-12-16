@@ -16,6 +16,8 @@ class Bottleneck(nn.Module):
         out_channels: int,
         stride: int = 1,
         downsample: nn.Module | None = None,
+        *,
+        dilation: int = 1,
     ) -> None:
         """Build a residual block, with optional shortcut downsampling."""
         super().__init__()
@@ -26,7 +28,8 @@ class Bottleneck(nn.Module):
         self.conv1 = nn.Conv2d(in_channels, mid_channels, kernel_size=1, bias=False)
         self.bn1 = nn.BatchNorm2d(mid_channels)
         self.conv2 = nn.Conv2d(
-            mid_channels, mid_channels, kernel_size=3, stride=stride, padding=1, bias=False,
+            mid_channels, mid_channels, kernel_size=3, stride=stride,
+            padding=dilation, dilation=dilation, bias=False,
         )
         self.bn2 = nn.BatchNorm2d(mid_channels)
         self.conv3 = nn.Conv2d(mid_channels, out_channels, kernel_size=1, bias=False)
@@ -49,9 +52,11 @@ class Bottleneck(nn.Module):
 
 
 class ResNet50(nn.Module):
-    """Extract C3/C4/C5 features at strides 8/16/32 from normalized images."""
+    """Extract C3/C4/C5 features with optional dilation in the final stage."""
 
-    def __init__(self, pretrained: bool = False, progress: bool = True) -> None:
+    def __init__(
+        self, pretrained: bool = False, progress: bool = True, *, dilate_last_stage: bool = False,
+    ) -> None:
         """Build the backbone and optionally load ImageNet V1 weights."""
         super().__init__()
         self.in_channels = 64
@@ -65,7 +70,9 @@ class ResNet50(nn.Module):
         self.layer1 = self._make_layer(out_channels=256, blocks=3, stride=1)
         self.layer2 = self._make_layer(out_channels=512, blocks=4, stride=2)
         self.layer3 = self._make_layer(out_channels=1024, blocks=6, stride=2)
-        self.layer4 = self._make_layer(out_channels=2048, blocks=3, stride=2)
+        self.layer4 = self._make_layer(
+            out_channels=2048, blocks=3, stride=2, dilate=dilate_last_stage,
+        )
 
         for module in self.modules():
             if isinstance(module, nn.Conv2d):
@@ -77,8 +84,13 @@ class ResNet50(nn.Module):
         if pretrained:
             self.load_pretrained(progress=progress)
 
-    def _make_layer(self, out_channels: int, blocks: int, stride: int) -> nn.Sequential:
-        """Build one stage, changing feature size only in its first block."""
+    def _make_layer(
+        self, out_channels: int, blocks: int, stride: int, *, dilate: bool = False,
+    ) -> nn.Sequential:
+        """Build a stage with optional dilation in place of downsampling."""
+        dilation = stride if dilate else 1
+        if dilate:
+            stride = 1
         downsample = None
         if stride != 1 or self.in_channels != out_channels:
             downsample = nn.Sequential(
@@ -89,7 +101,7 @@ class ResNet50(nn.Module):
         layers = [Bottleneck(self.in_channels, out_channels, stride, downsample)]
         self.in_channels = out_channels
         for _ in range(1, blocks):
-            layers.append(Bottleneck(self.in_channels, out_channels))
+            layers.append(Bottleneck(self.in_channels, out_channels, dilation=dilation))
         return nn.Sequential(*layers)
 
     def load_pretrained(self, progress: bool = True) -> None:

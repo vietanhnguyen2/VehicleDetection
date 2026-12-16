@@ -328,8 +328,19 @@ def ua_config(tmp_path: Path):
     })
 
 
-def test_registry_builds_scene_disjoint_loaders_with_configured_sampling(ua_config) -> None:
+@pytest.mark.parametrize("flatten_layout", [False, True])
+def test_registry_builds_scene_disjoint_loaders_with_configured_sampling(
+    ua_config, flatten_layout: bool,
+) -> None:
     from src.data import ResumableBatchSampler, build_dataloaders
+
+    if flatten_layout:
+        for name in ("DETRAC-Images", "DETRAC-Train-Annotations-XML", "DETRAC-Test-Annotations-XML"):
+            directory = Path(ua_config.data.root) / name
+            nested = directory / name
+            for entry in nested.iterdir():
+                entry.rename(directory / entry.name)
+            nested.rmdir()
 
     bundle = build_dataloaders(ua_config)
     assert set(bundle.train.dataset.video_ids) == {"MVI_20011", "MVI_20012"}

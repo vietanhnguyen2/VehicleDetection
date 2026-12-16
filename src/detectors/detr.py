@@ -1,4 +1,4 @@
-"""DETR family adapter (DETR, Deformable DETR, RT-DETR via HuggingFace transformers).
+"""Adapters for local DETR and Hugging Face DETR-family reference models.
 
 Handles ImageNet normalization, padded `pixel_mask` generation, canonical pixel
 `xyxy` <-> normalized `cxcywh` coordinate conversion, both softmax (classic DETR)
@@ -26,6 +26,9 @@ from src.data.contracts import (
 from src.data.transform import Normalize
 from src.detectors.base import BaseDetectorAdapter
 from src.detectors.registry import register_detector
+
+DC5_DETR_VARIANT = "resnet50_dc5"
+LOCAL_DETR_VARIANTS = frozenset({"resnet50", DC5_DETR_VARIANT})
 
 
 def xyxy_to_normalized_cxcywh(boxes: Tensor, height: int, width: int) -> Tensor:
@@ -180,7 +183,6 @@ def _build_hf_detr(model_config: ModelConfig) -> nn.Module:
     return AutoModelForObjectDetection.from_config(hf_config)
 
 
-@register_detector("detr")
 class DETRAdapter(BaseDetectorAdapter):
     """End-to-end Transformer detector adapter (DETR, Deformable DETR, RT-DETR)."""
 
@@ -265,3 +267,87 @@ class DETRAdapter(BaseDetectorAdapter):
             score_thresh=thresh,
             max_detections=self.model_config.detections_per_img,
         )
+
+
+class DETRDetector(BaseDetectorAdapter):
+    """Connect the local DETR to the shared training and inference contracts."""
+
+    def __init__(self, model_config: ModelConfig) -> None:
+        from src.models.detr.detr import DETR
+        from src.training.detr import DETRLoss
+
+        super().__init__(model_config)
+        if model_config.pretrained:
+            raise ValueError(
+                "Local DETR has no pretrained detector weights. Set model.pretrained=false "
+                "and use model.pretrained_backbone for optional ImageNet initialization."
+            )
+        extra = model_config.extra
+        trainable = model_config.trainable_backbone_layers
+        self.network = DETR(
+            num_classes=self.num_classes,
+            pretrained_backbone=model_config.pretrained_backbone,
+            trainable_backbone_layers=3 if trainable is None else trainable,
+            dilate_last_stage=model_config.variant.lower() == DC5_DETR_VARIANT,
+            num_queries=int(extra.get("num_queries", 100)),
+            hidden_dim=int(extra.get("hidden_dim", 256)),
+            num_heads=int(extra.get("num_heads", 8)),
+            encoder_layers=int(extra.get("encoder_layers", 6)),
+            decoder_layers=int(extra.get("decoder_layers", 6)),
+            feedforward_dim=int(extra.get("feedforward_dim", 2048)),
+            dropout=float(extra.get("dropout", 0.1)),
+            aux_loss=bool(extra.get("aux_loss", True)),
+        )
+        self.criterion = DETRLoss(self.num_classes)
+
+    def _prepare_images(self, images: Sequence[Tensor]) -> tuple[Tensor, Tensor, list[tuple[int, int]]]:
+        return prepare_detr_inputs(
+            images, device=self.device, min_size=self.model_config.min_size,
+            max_size=self.model_config.max_size,
+        )
+
+    def compute_loss(
+        self, images: Sequence[Tensor], targets: Sequence[TargetDict],
+    ) -> TrainStepOutput:
+        targets = validate_targets(targets, num_classes=self.num_classes)
+        pixel_values, pixel_mask, sizes = self._prepare_images(images)
+        if len(targets) != len(sizes):
+            raise ValueError("images and targets must have the same batch size")
+
+        normalized_targets = [
+            {
+                "boxes": xyxy_to_normalized_cxcywh(
+                    target["boxes"].to(device=self.device, dtype=torch.float32), height, width,
+                ),
+                "labels": target["labels"].to(self.device),
+            }
+            for target, (height, width) in zip(targets, sizes)
+        ]
+        prediction, auxiliary = self.network(pixel_values, pixel_mask)
+        return self.criterion(prediction, auxiliary, normalized_targets)
+
+    @torch.no_grad()
+    def predict(
+        self, images: Sequence[Tensor], *, score_thresh: float | None = None,
+    ) -> list[DetectionPrediction]:
+        config = self.model_config
+        pixel_values, pixel_mask, sizes = self._prepare_images(images)
+        was_training = self.network.training
+        self.network.eval()
+        try:
+            prediction, _ = self.network(pixel_values, pixel_mask)
+        finally:
+            self.network.train(was_training)
+        return decode_detr_outputs(
+            prediction["logits"], prediction["boxes"], sizes,
+            num_classes=self.num_classes,
+            score_thresh=config.score_thresh if score_thresh is None else score_thresh,
+            max_detections=config.detections_per_img,
+        )
+
+
+@register_detector("detr")
+def build_detr(model_config: ModelConfig) -> BaseDetectorAdapter:
+    if model_config.variant.lower() in LOCAL_DETR_VARIANTS:
+        return DETRDetector(model_config)
+    return DETRAdapter(model_config)

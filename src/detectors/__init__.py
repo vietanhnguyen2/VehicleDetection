@@ -5,7 +5,7 @@ Importing this package registers all built-in architectures:
   - `faster_rcnn` : Torchvision Faster R-CNN (R50-FPN / R50-FPN-v2 / MobileNetV3-FPN)
   - `fcos`        : local from-scratch FCOS (R50-FPN)
   - `retinanet`   : local from-scratch RetinaNet (R50-FPN)
-  - `detr`        : HuggingFace DETR / Deformable DETR / RT-DETR
+  - `detr`        : local DETR (R50) and Hugging Face DETR-family references
   - `yolo`        : Ultralytics YOLOv8 / YOLO11
   - `yolo26m`     : local from-scratch YOLO26m (MuSGD / ProgLoss, O2O inference)
 
@@ -14,7 +14,7 @@ with `@register_detector("<name>")`, and import its module here.
 """
 
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import DETRAdapter
+from src.detectors.detr import DETRAdapter, DETRDetector
 from src.detectors.dummy import DummyDetectorAdapter
 from src.detectors.faster_rcnn import FasterRCNNAdapter
 from src.detectors.fcos import FCOSDetector
@@ -28,6 +28,7 @@ from src.detectors.yolo26m import YOLO26mAdapter
 __all__ = [
     "BaseDetectorAdapter",
     "DETRAdapter",
+    "DETRDetector",
     "DummyDetectorAdapter",
     "FCOSDetector",
     "FasterRCNNAdapter",

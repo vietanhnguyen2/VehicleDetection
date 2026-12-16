@@ -17,7 +17,13 @@ from torch.utils.data import Dataset
 from src.config.model import DEFAULT_CLASS_NAMES
 from src.data.contracts import TargetDict
 from src.data.transform import Compose, ToTensor
-from src.data.ua_detrac.utils import _clip_xywh, _FrameAnnotation, _read_box, _read_frame
+from src.data.ua_detrac.utils import (
+    _clip_xywh,
+    _FrameAnnotation,
+    _read_box,
+    _read_frame,
+    dataset_subdir,
+)
 
 
 class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
@@ -57,10 +63,9 @@ class UADetracDataset(Dataset[tuple[Tensor, TargetDict]]):
 
         class_to_id = {name: idx for idx, name in enumerate(self.class_names)}
 
-        # Folder names are repeated in the Kaggle dataset layout.
-        self.image_root = self.root / "DETRAC-Images" / "DETRAC-Images"
+        self.image_root = dataset_subdir(self.root, "DETRAC-Images")
         xml_folder = f"DETRAC-{split.title()}-Annotations-XML"
-        xml_dir = self.root / xml_folder / xml_folder
+        xml_dir = dataset_subdir(self.root, xml_folder)
         paths = {path.stem: path for path in sorted(xml_dir.glob("*.xml"))}
         if not paths:
             raise FileNotFoundError(f"No UA-DETRAC XML files found in {xml_dir}")
