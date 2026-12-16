@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from scripts.build_fcos_kaggle_notebook import CONFIG_ASSETS, SETTINGS, build_notebook
-from scripts.build_kaggle_notebook import NOTEBOOK_SPECS, PREFLIGHT_SOURCE, build_default_settings
+from scripts.build_kaggle_notebook import NOTEBOOK_SPECS, build_default_settings
 from scripts.build_kaggle_notebook import build_notebook as build_model_notebook
 from src.config import load_experiment_config
 
@@ -250,10 +250,10 @@ def test_yolo26m_notebook_is_checked_in_and_embeds_yolo_setup() -> None:
     assert "freeze_backbone_bn" not in settings
 
 
-def test_soict_preflight_auto_strides_and_multi_dataset_guard(
+def test_preflight_auto_strides_and_soict_multi_dataset_guard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SOICT auto-resolves 1/1/1 strides, dataset output_dir, and rejects ambiguous mounts."""
+    """Verify generated dataset presets and reject ambiguous SOICT mounts."""
     if "IPython" not in sys.modules:
         ip_mod = types.ModuleType("IPython")
         display_mod = types.ModuleType("IPython.display")
@@ -262,10 +262,13 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
         monkeypatch.setitem(sys.modules, "IPython", ip_mod)
         monkeypatch.setitem(sys.modules, "IPython.display", display_mod)
 
-    # Extract pure helper definitions from PREFLIGHT_SOURCE without executing module-level preflight.
-    helpers_code = PREFLIGHT_SOURCE.split('DATASET_NAME = str(SETTINGS.get("dataset"', 1)[0]
-    ns: dict = {}
-    exec(compile(helpers_code, "preflight_helpers", "exec"), ns)
+    def preflight_helpers(model: str) -> dict:
+        notebook = build_model_notebook(ROOT, model=model)
+        preflight = next(cell for cell in notebook["cells"] if cell["metadata"]["vd_role"] == "preflight")
+        helpers_code = _cell_text(preflight).split('DATASET_NAME = str(SETTINGS.get("dataset"', 1)[0]
+        ns: dict = {}
+        exec(compile(helpers_code, "preflight_helpers", "exec"), ns)
+        return ns
 
     def _make_soict_dir(root: Path) -> None:
         for split in ("train", "valid"):
@@ -276,20 +279,21 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     nested_v2 = fake_input / "soict-v2-slug" / "SOICT_HACKATHON_DATA_ver2"
     _make_soict_dir(nested_v2)
 
-    resolved_single = ns["resolve_kaggle_soict_root"](None, search_base=fake_input)
+    resolve_soict_root = preflight_helpers("fcos")["resolve_kaggle_soict_root"]
+    resolved_single = resolve_soict_root(None, search_base=fake_input)
     assert resolved_single == nested_v2.resolve()
 
     # Adding a shallower v1 dataset alongside the nested v2 dataset must fail loudly.
     shallow_v1 = fake_input / "soict-v1-slug"
     _make_soict_dir(shallow_v1)
     with pytest.raises(RuntimeError, match="Found multiple SOICT COCO datasets"):
-        ns["resolve_kaggle_soict_root"](None, search_base=fake_input)
+        resolve_soict_root(None, search_base=fake_input)
 
     # Explicit path still resolves cleanly even when multiple datasets exist.
-    explicit = ns["resolve_kaggle_soict_root"](fake_input / "soict-v2-slug", search_base=fake_input)
+    explicit = resolve_soict_root(fake_input / "soict-v2-slug", search_base=fake_input)
     assert explicit.resolve() == nested_v2.resolve()
 
-    # Verify SOICT overrides auto-resolve 1/1/1 strides and per-model recipes for all 4 models.
+    # Verify SOICT auto-resolves 1/1/1 strides and the per-model recipes.
     for model_key, exp_id, opt_name, expected_iters, expected_val, expected_ckpt, expected_patience in (
         ("fcos", "exp02_fcos_r50_fpn_soict", "sgd", 15000, 1500, 1500, 5),
         ("retinanet", "exp05_retinanet_r50_fpn_soict", "sgd", 15000, 1500, 1500, 5),
@@ -301,7 +305,7 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
         base_cfg = load_experiment_config(ROOT / spec.soict_config)
         settings = build_default_settings(spec)
         settings["dataset"] = "soict"
-        overrides = ns["build_overrides"](settings, base_cfg, "soict", nested_v2, None)
+        overrides = preflight_helpers(model_key)["build_overrides"](settings, base_cfg, "soict", nested_v2, None)
         cfg = load_experiment_config(ROOT / spec.soict_config, overrides=overrides)
         assert cfg.data.dataset == "soict"
         assert (cfg.data.train_stride, cfg.data.val_stride, cfg.data.test_stride) == (1, 1, 1)
@@ -319,7 +323,7 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     yolo_spec = NOTEBOOK_SPECS["yolo26m"]
     yolo_ua_base = load_experiment_config(ROOT / yolo_spec.ua_detrac_config)
     yolo_ua_settings = build_default_settings(yolo_spec)
-    ua_overrides = ns["build_overrides"](
+    ua_overrides = preflight_helpers("yolo26m")["build_overrides"](
         yolo_ua_settings,
         yolo_ua_base,
         "ua_detrac",
@@ -334,6 +338,23 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     assert yolo_ua_cfg.training.validation_interval == 1500
     assert yolo_ua_cfg.training.checkpoint.interval == 1500
     assert yolo_ua_cfg.training.early_stopping.patience == 5
+
+    faster_spec = NOTEBOOK_SPECS["faster_rcnn"]
+    faster_config_path = ROOT / faster_spec.ua_detrac_config
+    faster_base = load_experiment_config(faster_config_path)
+    faster_settings = build_default_settings(faster_spec)
+    faster_build_overrides = preflight_helpers("faster_rcnn")["build_overrides"]
+    for train_stride, expected in ((None, 5), (2, 2)):
+        faster_settings["train_stride"] = train_stride
+        overrides = faster_build_overrides(
+            faster_settings,
+            faster_base,
+            "ua_detrac",
+            tmp_path / "ua-detrac-orig",
+            ROOT / "configs" / "ua_detrac_split.json",
+        )
+        cfg = load_experiment_config(faster_config_path, overrides=overrides)
+        assert (cfg.data.train_stride, cfg.data.val_stride, cfg.data.test_stride) == (expected, 10, 10)
 
 
 @pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m", "faster_rcnn"])
