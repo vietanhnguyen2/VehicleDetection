@@ -5,8 +5,8 @@
 Khung nghiên cứu và huấn luyện đa mô hình cho bài toán phát hiện phương tiện giao thông theo thời gian thực trên video (so sánh **Faster R-CNN**, **FCOS**, **DETR**, **YOLO** về độ chính xác, tốc độ suy luận và hiệu quả tính toán; làm nền tảng cho phân tích lỗi & cải tiến xe nhỏ / xe bị che khuất).
 
 **Hướng triển khai đã chốt (2026-12-03):** tự viết cả bốn kiến trúc model từ đầu.
-FCOS và DETR gốc tự viết đã nối với DataLoader UA-DETRAC, trainer, evaluator và inference ảnh/frame.
-Các adapter thư viện còn dùng cho Faster R-CNN, YOLO và các cấu hình tham chiếu của DETR.
+Faster R-CNN, FCOS, RetinaNet, DETR gốc và YOLO26m tự viết đã nối với DataLoader, trainer, evaluator và inference ảnh/frame.
+Các adapter thư viện chỉ còn dùng cho các cấu hình tham chiếu.
 
 ## Tài liệu chính
 
@@ -26,6 +26,8 @@ VehicleDetection/
 │   └── experiments/                 # File cấu hình YAML cho từng mô hình / thí nghiệm
 │       ├── smoke_dummy.yaml
 │       ├── faster_rcnn_r50_fpn.yaml
+│       ├── faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml
+│       ├── faster_rcnn_r50_fpn_imagenet_soict.yaml
 │       ├── fcos_r50_fpn.yaml
 │       ├── fcos_r50_fpn_soict.yaml
 │       ├── retinanet_r50_fpn.yaml
@@ -39,7 +41,7 @@ VehicleDetection/
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
 │   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, registry (`dummy`, `ua_detrac`, `soict`)
-│   ├── models/                      # Kiến trúc mạng: `backbones/` dùng chung, `fcos/`, `retinanet/`, `detr/`, `yolo26m/`
+│   ├── models/                      # Kiến trúc mạng: `backbones/` dùng chung, `faster_rcnn/`, `fcos/`, `retinanet/`, `detr/`, `yolo26m/`
 │   ├── detectors/                   # Base, registry; `local/` detector tự viết, `reference/` adapter thư viện
 │   ├── ops/                         # Point grids, anchors, IoU, NMS và loss dùng chung
 │   ├── training/                    # Trainer chung, MuSGD và target assignment/loss theo model
@@ -99,8 +101,9 @@ FCOS dùng kiến trúc trong `src/models/fcos/`, loss trong `src/training/fcos/
 postprocess trong `src/inference/fcos/` và được ghép bởi `src/detectors/local/fcos.py`.
 Xem [hướng dẫn FCOS](docs/fcos_usage.md) để train UA-DETRAC.
 RetinaNet tự viết dùng chung ResNet50/FPN trong `src/models/backbones/`; xem
-[hướng dẫn RetinaNet](docs/retinanet_usage.md). Notebook Kaggle standalone được
-sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|all`.
+[hướng dẫn RetinaNet](docs/retinanet_usage.md). Faster R-CNN tự viết: xem
+[hướng dẫn Faster R-CNN](docs/faster_rcnn_usage.md). Notebook Kaggle standalone được
+sinh bằng `uv run python scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|faster_rcnn|all`.
 
 ```bash
 uv run python -m src.cli.train \

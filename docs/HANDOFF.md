@@ -7,7 +7,7 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** DETR tự viết đã merge vào `dev` (PR #17). Nhánh `refactor/detr-convention` sắp xếp lại DETR theo convention FCOS/RetinaNet, thêm config SOICT và notebook Kaggle; xem `docs/detr_usage.md`.
+- **Giai đoạn hiện tại:** DETR theo convention và `src/detectors/{local,reference}` đã merge vào `dev` (PR #18). Nhánh `feat/faster-rcnn-from-scratch` chuyển Faster R-CNN tự viết của người phụ trách vào codebase theo cùng convention, kèm config UA-DETRAC/SOICT và notebook Kaggle; xem `docs/faster_rcnn_usage.md`.
 - **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy`, `ua_detrac` và `soict`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML, SOICT đọc COCO JSON (Roboflow export). UA-DETRAC nhận cả cấu trúc phẳng trên lab2 lẫn cấu trúc lồng trên Kaggle.
 - **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS và RetinaNet dùng chung `ResNetFPNDetector` (`Resize(min_size, max_size)` giữ tỉ lệ — giữ nguyên kích thước với preset 540×960 UA-DETRAC và 720×1280 SOICT — + `Normalize()` rồi padding theo batch, `predict()` quy đổi tọa độ box về ảnh gốc).
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
@@ -86,6 +86,14 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-16 (Faster R-CNN vào codebase, nhánh `feat/faster-rcnn-from-scratch`)
+- Người dùng yêu cầu chuyển Faster R-CNN tự viết (code chưa commit của người phụ trách) vào codebase theo convention FCOS/RetinaNet/DETR.
+- Kiến trúc ở `models/faster_rcnn/` (`FasterRCNN`, `RPNHead`, `RoIHead`); matching/sampling/loss ở `training/faster_rcnn/`; proposal và postprocess ở `inference/faster_rcnn/`; anchor/box coder dùng `ops/anchors.py` của RetinaNet; `clip_boxes_to_image`/`usable_boxes` vào `ops/boxes.py`. ResNet50 dùng chung thêm `norm_layer` và `return_c2` (state_dict FCOS/RetinaNet/DETR không đổi).
+- `FasterRCNNDetector` kế thừa `ResNetFPNDetector`, đóng băng stage/BN qua base thay vì `ResNet50.configure_finetuning`. Registry `faster_rcnn`: `resnet50_fpn_local`/`resnet50_fpn_gn_scratch` → bản tự viết, biến thể khác → adapter Torchvision tham chiếu.
+- Tên biến thể local và `is_local_detector` chuyển vào `detectors/local/variants.py`, dùng cho predictor và `cli.train --resume` (trước đây resume DETR local vẫn tải ImageNet).
+- Config `faster_rcnn_r50_fpn_imagenet_{ua_detrac,soict}.yaml` giữ nguyên của người phụ trách. Notebook `notebooks/train_faster_rcnn_kaggle.ipynb` (LR 0,005, 36.000 iteration).
+- Kiểm chứng khớp bản gốc trên cùng input và seed (3 cấu hình): khởi tạo, `requires_grad`, chế độ norm, loss khớp; gradient lệch tương đối tối đa 4,1e-6; box và proposal lệch tối đa 6e-5 px; khóa state_dict giữ nguyên. Chỉ kiểm tra CPU với dữ liệu giả.
 
 ### 2026-12-16 (DETR theo convention FCOS/RetinaNet, nhánh `refactor/detr-convention`)
 - Người dùng yêu cầu refactor DETR theo convention của FCOS/RetinaNet sau khi merge PR #17.

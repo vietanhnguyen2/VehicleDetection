@@ -138,6 +138,14 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   chuẩn hóa bằng `data/transform.py`, rồi padding theo batch qua `data/collate.py`.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
+- **Faster R-CNN (2026-12-16, nhánh `feat/faster-rcnn-from-scratch`):** code tự viết của người phụ trách
+  được chuyển vào codebase theo cùng convention: kiến trúc (FPN P2–P6, RPN head, RoI head) ở
+  `src/models/faster_rcnn/`, matching/sampling/loss ở `src/training/faster_rcnn/`, proposal và
+  postprocess ở `src/inference/faster_rcnn/`, anchor/box coder dùng chung `ops/anchors.py`,
+  detector `src/detectors/local/faster_rcnn.py` kế thừa `ResNetFPNDetector`. Biến thể
+  `resnet50_fpn_local` (BatchNorm, ImageNet V1 tùy chọn) và `resnet50_fpn_gn_scratch` (GroupNorm,
+  train từ đầu); biến thể khác vẫn dùng adapter Torchvision tham chiếu. Config UA-DETRAC/SOICT và
+  notebook Kaggle (`--model faster_rcnn`). Đã kiểm tra hành vi khớp bản gốc trên CPU. Xem `docs/faster_rcnn_usage.md`.
 - **DETR (2026-12-07):** biến thể `resnet50` trong `configs/experiments/detr_r50.yaml`
   dùng DETR gốc tự viết với trainer và evaluator chung, theo cùng convention với FCOS/RetinaNet
   (refactor 2026-12-16): kiến trúc ở `src/models/detr/`, Hungarian matcher và loss ở
@@ -155,7 +163,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/local/resnet.py` cùng FCOS.
   Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
   để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
-  `scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|all`. Xem `docs/retinanet_usage.md`.
+  `scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|faster_rcnn|all`. Xem `docs/retinanet_usage.md`.
 - **Benchmark mô hình đã train (2026-12-13):** `src.cli.compare` + notebook `notebooks/benchmark_models_kaggle.ipynb`
   (build bằng `scripts/build_kaggle_benchmark_notebook.py`) đo mAP@0.5/mAP, tham số, GFLOPs, latency mỗi ảnh
   (mean/p50/p95/p99, FPS) và peak VRAM cho mọi run có `resolved_config.json` + `checkpoints/best_weights.pth`,
