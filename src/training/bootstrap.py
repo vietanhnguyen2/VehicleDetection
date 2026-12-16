@@ -24,6 +24,7 @@ def build_evaluator(config: ExperimentConfig) -> DetectionEvaluator:
         ignore_overlap_thresh=eval_cfg.ignore_overlap_thresh,
         compute_subgroups=eval_cfg.compute_subgroups,
         max_detections=eval_cfg.max_detections,
+        score_thresh=eval_cfg.score_thresh,
     )
 
 

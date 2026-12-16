@@ -74,9 +74,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             "experiment_id": config.experiment_id,
             "split": args.split,
             "weights": args.weights,
-            "score_thresh": config.model.score_thresh
-            if args.score_thresh is None
-            else args.score_thresh,
             "config": config.to_dict(),
         }
     )

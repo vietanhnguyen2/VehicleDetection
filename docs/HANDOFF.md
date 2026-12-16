@@ -98,6 +98,36 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 - `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`; `build_fcos_kaggle_notebook.py` giữ lại làm wrapper. Notebook FCOS build lại: mọi cell ngoài module nhúng giống hệt bản trước.
 - Đối chiếu Torchvision 0.29.2 (chỉ trong test): anchor khớp tuyệt đối; box coder, matcher, focal loss, L1/smooth L1/GIoU loss (batch 1) và postprocess khớp. Khác biệt có chủ đích: stride danh nghĩa cho P6/P7, chuẩn hóa loss theo batch, β smooth L1 = 1/9 (Torchvision β=1.0), bỏ box diện tích 0 sau clip.
 - Kiểm tra: 238 test pass, 1 skip có sẵn (thiếu dữ liệu SOICT local), gồm chạy notebook RetinaNet/FCOS ở môi trường cô lập; `ruff check src tests scripts` và `git diff --check` pass; CLI train 4 iteration trên dữ liệu giả. Dùng venv tạm torch 2.15.0+cpu vì `uv sync` bản CUDA quá chậm. Chưa chạy dữ liệu thật, GPU/AMP hay đánh giá hội tụ.
+### 2026-12-13 (GUI demo đèn giao thông, nhánh `feat/traffic-logic` + `feat/traffic-ui`)
+- `feat/traffic-logic` (từ `dev`): chỉ logic tính chu kỳ (`src/traffic/`). `feat/traffic-ui` (từ nhánh logic): GUI.
+  Chạy với YOLO26m đã train cần thêm code từ `feat/yolo26m-from-scratch`; demo `--mock` không cần.
+- Thêm `src/traffic/` (tính chu kỳ 2 pha từ số xe) và `src/gui/`
+  (server HTTP stdlib + trang tĩnh bố cục dấu cộng). Hướng dẫn chạy: README mục "Demo GUI".
+- Model nạp qua `DetectorPredictor.from_config` nên dùng được mọi detector trong registry.
+- Weights: Kaggle dataset `ghosteater1311/yolo26m-musgd`, file `yolo26m-ua-detrac-musgd.pth`
+  (tải về `checkpoints/`, ngoài Git). Nạp strict thành công; Mac MPS ~0,063 s/frame 960×540.
+- Frame demo: tải mẫu từ Kaggle `bratjay/ua-detrac-orig` vào `data/demo/` (mỗi 4 frame lấy 1, nên `--fps 6.25`).
+- Đã chạy GUI (bản logic cũ theo từng frame) với weights thật trên MVI_40701 (13 xe → xanh 36 s). Chưa đánh giá
+  chất lượng detector; demo không phải bằng chứng đèn thích ứng tốt hơn đèn chu kỳ cố định.
+- Đổi demo thành **một chu kỳ**: chạy model trên 4 video → số xe TB mỗi frame từng hướng → `plan_cycle()`
+  tính xanh/vàng/đỏ cho chu kỳ tiếp theo → trang chạy chu kỳ đó một lần → phát lại video có box
+  rồi hiện bảng số xe TB. Bỏ bộ điều khiển mô phỏng theo từng frame.
+  Trang không còn form cấu hình; thông số lấy từ tham số dòng lệnh của server.
+- Thêm chế độ `--mock` (`src/gui/mock.py`): frame tổng hợp + detector giả phát lại box, để demo chạy
+  không cần dataset/weights; model thật gắn vào sau qua `--config/--weights`.
+- Còn mở: số xe hiện là "số xe trong khung hình", chưa có tracking/đếm qua vạch; chưa có mô phỏng
+  để so với đèn chu kỳ cố định.
+### 2026-12-14 (Kiểm chứng YOLO26m tại `bbd1b2a`)
+- [Báo cáo kiểm chứng](yolo_verification.md) ghi kết quả 7 test YOLO26m, hai bước MuSGD có resume và kiểm tra CLI trên mẫu UA-DETRAC, SOICT. Chưa đánh giá GPU hoặc dữ liệu thật.
+- Đã tái hiện hai trường hợp cần lưu ý khi mọi CIoU của các ứng viên cùng bằng 0 sau khi chặn âm và khi đổi riêng `model.detections_per_img`. Giữ nguyên code, giới hạn 100 và cấu hình train.
+
+### 2026-12-13 (YOLO26m dùng backbone pretrained)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) nạp các lớp 0–10 từ `weights/yolo26m.pt` chính thức của Ultralytics. [Bộ nạp](../src/models/yolo26m/pretrained_backbone.py) kiểm tra SHA-256. Backbone tiếp tục học, neck và head giữ nguyên cách khởi tạo.
+- Đã kiểm tra trên CPU với dữ liệu mẫu, đối chiếu P3–P5, chạy một bước MuSGD và nạp lại checkpoint khi thiếu file COCO. Chưa đo mAP trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md) và [notebook Kaggle](../notebooks/train_yolo26m_kaggle.ipynb).
+
+### 2026-12-12 (YOLO26m trên nhánh `feat/yolo26m-from-scratch`)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) dùng MuSGD, ProgLoss theo bước cập nhật thành công, BatchNorm mới và ngưỡng confidence riêng cho đánh giá (0.001) và suy luận (0.25). Giữ giới hạn 100 detection/ảnh.
+- Kiểm tra bằng dữ liệu mẫu trên CPU gồm hai bước MuSGD, lưu và nạp lại checkpoint giữa hai bước, đánh giá và suy luận. Cấu hình mới cần chạy riêng trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md).
 
 ### 2026-12-05 (FCOS — verify cuối và tách commit theo chức năng)
 - Rà soát cuối toàn bộ working tree trên nhánh `feat/fcos-from-scratch`: toàn bộ 193 test CPU pass, `ruff check` trên `src`, `tests` và scripts pass, `uv pip check` và đối chiếu `requirements.txt` với `uv export` khớp chính xác, `scripts/verify_fcos_reference.py` pass cả 9 nhóm kiểm tra (`rtol=0`, `atol=0`), không còn import cũ `src.models.*` ngoài kiến trúc FCOS.

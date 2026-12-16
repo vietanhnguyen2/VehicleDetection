@@ -88,7 +88,7 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-12-04. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-13. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
@@ -148,6 +148,11 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   (build bằng `scripts/build_kaggle_benchmark_notebook.py`) đo mAP@0.5/mAP, tham số, GFLOPs, latency mỗi ảnh
   (mean/p50/p95/p99, FPS) và peak VRAM cho mọi run có `resolved_config.json` + `checkpoints/best_weights.pth`,
   batch size 1, mỗi lần một mô hình. Chưa chạy trên GPU/dataset thật. Xem `docs/benchmark_usage.md`.
+
+- **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
+  one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo
+  neck và head. Xem [hướng dẫn](docs/yolo_usage.md) và [preset](configs/experiments/yolo26m.yaml).
+  Đã kiểm tra trên CPU với dữ liệu mẫu. Chưa xác minh cấu hình mới trên UA-DETRAC thật.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.

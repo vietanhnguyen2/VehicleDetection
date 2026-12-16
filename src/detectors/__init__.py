@@ -22,6 +22,7 @@ from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.detectors.retinanet import RetinaNetDetector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.yolo import YOLOAdapter
+from src.detectors.yolo26m import YOLO26mAdapter as YOLO26mAdapter
 
 __all__ = [
     "BaseDetectorAdapter",

@@ -58,6 +58,8 @@ def evaluate_detector(
         raise ValueError("Evaluation DataLoader must use drop_last=False")
 
     target_device = torch.device(device) if device is not None else model.device
+    if score_thresh is None:
+        score_thresh = evaluator.score_thresh
     evaluator.reset()
     started = time.perf_counter()
     active_log = log if log is not None else logger
@@ -108,6 +110,7 @@ def evaluate_detector(
         )
 
     results = evaluator.compute()
+    results["score_thresh"] = model.model_config.score_thresh if score_thresh is None else score_thresh
     results["eval_seconds"] = round(time.perf_counter() - started, 4)
     if verbose:
         report = format_evaluation_report(results, global_step=global_step)
