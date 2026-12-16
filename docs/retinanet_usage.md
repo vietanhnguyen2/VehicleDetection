@@ -22,7 +22,8 @@ trong `tests/test_retinanet_reference.py`.
 | `src/training/retinanet/` | Gán anchor theo IoU và loss focal + box |
 | `src/inference/retinanet/postprocess.py` | Lọc score, top-k theo level, decode, clip, NMS theo lớp |
 | `src/detectors/retinanet.py` | `RetinaNetDetector` (`@register_detector("retinanet")`) |
-| `src/detectors/resnet_fpn.py` | Base dùng chung với FCOS: resize/normalize/pad, đóng băng stage và BatchNorm |
+| `src/detectors/resnet_fpn.py` | Base dùng chung với FCOS: resize/normalize/pad theo batch |
+| `src/detectors/resnet_backbone.py` | Base dùng chung với FCOS và DETR: đóng băng stage và BatchNorm của ResNet50 |
 
 ## Thiết kế mặc định (theo paper)
 

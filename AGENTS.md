@@ -139,8 +139,12 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
 - **DETR (2026-12-07):** biến thể `resnet50` trong `configs/experiments/detr_r50.yaml`
-  dùng DETR gốc tự viết với trainer và evaluator chung. Kiến trúc nằm trong
-  `src/models/detr/`, Hungarian matching và loss nằm trong `src/training/detr.py`.
+  dùng DETR gốc tự viết với trainer và evaluator chung, theo cùng convention với FCOS/RetinaNet
+  (refactor 2026-12-16): kiến trúc ở `src/models/detr/`, Hungarian matcher và loss ở
+  `src/training/detr/`, decode ở `src/inference/detr/`, đổi box/GIoU ở `src/ops/boxes.py`,
+  đóng băng backbone qua `detectors/resnet_backbone.py` dùng chung; adapter Hugging Face tách
+  sang `detectors/detr_hf.py` làm tham chiếu. Có config SOICT và notebook Kaggle
+  (`--model detr`). Xem `docs/detr_usage.md`.
   Đã kiểm tra train, resume, evaluate và infer trên fixture UA-DETRAC bằng CPU.
   Loader UA-DETRAC nhận cấu trúc phẳng trên lab2 và cấu trúc lồng trên Kaggle.
   Lượt baseline trên UA-DETRAC thật dừng sớm ở bước 12.000 với mAP validation cao nhất 0,0103%. Xem `docs/HANDOFF.md`.
@@ -151,7 +155,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/resnet_fpn.py` cùng FCOS.
   Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
   để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
-  `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`. Xem `docs/retinanet_usage.md`.
+  `scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|all`. Xem `docs/retinanet_usage.md`.
 - **Benchmark mô hình đã train (2026-12-13):** `src.cli.compare` + notebook `notebooks/benchmark_models_kaggle.ipynb`
   (build bằng `scripts/build_kaggle_benchmark_notebook.py`) đo mAP@0.5/mAP, tham số, GFLOPs, latency mỗi ảnh
   (mean/p50/p95/p99, FPS) và peak VRAM cho mọi run có `resolved_config.json` + `checkpoints/best_weights.pth`,
