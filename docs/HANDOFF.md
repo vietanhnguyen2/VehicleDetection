@@ -8,8 +8,8 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 ## Trạng thái nhanh
 
 - **Giai đoạn hiện tại:** Nhánh `feat/fcos-from-scratch`: kiến trúc FCOS (`74c28ad`), refactor `detectors/`/`ops/`, tích hợp train/evaluate/inference FCOS, cải tiến checkpoint/monitor/evaluation, dependency lock và script/tài liệu kiểm chứng đã được verify và chia commit tại local (chưa push).
-- **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
-- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS chỉ Normalize rồi padding theo batch, không resize ảnh. Vì thế box và vùng ignore giữ nguyên tọa độ ảnh gốc.
+- **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy`, `ua_detrac` và `soict`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML, SOICT đọc COCO JSON (Roboflow export).
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS và RetinaNet dùng chung `ResNetFPNDetector` (`Resize(min_size, max_size)` giữ tỉ lệ — giữ nguyên kích thước với preset 540×960 UA-DETRAC và 720×1280 SOICT — + `Normalize()` rồi padding theo batch, `predict()` quy đổi tọa độ box về ảnh gốc).
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
 - **RetinaNet (nhánh `feat/retinanet-from-scratch`, PR vào `dev`):** baseline bổ sung; model, anchor, matcher, loss, postprocess, detector, config UA-DETRAC/SOICT và notebook `notebooks/train_retinanet_kaggle.ipynb` đã xong và kiểm chứng trên CPU; chờ review rồi chạy Kaggle. Xem `docs/retinanet_usage.md`.

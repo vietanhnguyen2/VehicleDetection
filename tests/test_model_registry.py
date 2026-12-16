@@ -25,7 +25,7 @@ from src.detectors.yolo import letterbox_images, scale_boxes_from_letterbox, tar
 
 def test_registry_contains_integrated_detectors() -> None:
     names = set(MODEL_REGISTRY.names())
-    assert {"dummy", "faster_rcnn", "fcos", "detr", "yolo"}.issubset(names)
+    assert {"dummy", "faster_rcnn", "fcos", "retinanet", "detr", "yolo", "yolo26m"}.issubset(names)
 
 
 def test_registry_builds_local_fcos_detector() -> None:
