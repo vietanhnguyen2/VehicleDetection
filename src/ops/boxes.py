@@ -83,6 +83,19 @@ def normalized_cxcywh_to_xyxy(boxes, height, width):
     return torch.minimum((box_cxcywh_to_xyxy(boxes) * scale).clamp_min(0.0), scale)
 
 
+def clip_boxes_to_image(boxes, image_size):
+    """Clip [..., 4] XYXY boxes to an (height, width) image."""
+    height, width = image_size
+    limit = boxes.new_tensor((width, height, width, height))
+    return torch.minimum(boxes.clamp_min(0), limit)
+
+
+def usable_boxes(boxes, min_size=0.0):
+    """Return a mask of finite boxes with positive sides of at least min_size."""
+    sides = boxes[..., 2:] - boxes[..., :2]
+    return torch.isfinite(boxes).all(dim=-1) & (sides > 0).all(dim=-1) & (sides >= min_size).all(dim=-1)
+
+
 @torch.no_grad()
 def nms(boxes, scores, iou_threshold, max_detections=None):
     """Keep the highest-scoring boxes of one class; suppress IoU above the threshold."""
