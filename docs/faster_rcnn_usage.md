@@ -96,8 +96,12 @@ uv run python scripts/build_kaggle_notebook.py --model faster_rcnn   # hoặc --
 ```
 
 Kết quả là `notebooks/train_faster_rcnn_kaggle.ipynb`, chạy giống notebook FCOS và RetinaNet
-(xem `docs/retinanet_usage.md`). `SETTINGS` lấy lịch train từ config UA-DETRAC: LR 0,005,
-36.000 iteration, val/checkpoint mỗi 3.000, warmup 1.000, train stride 5.
+(xem `docs/retinanet_usage.md`). `SETTINGS` để `max_iterations`, `validation_interval`,
+`checkpoint_interval` và `warmup_iters` là `None`, nên lấy theo YAML của dataset đang chọn
+(UA-DETRAC 36.000/3.000/1.000, SOICT 24.000/2.000/500). LR 0,005.
+
+Stride dùng mặc định chung của notebook: UA-DETRAC 10/10/10, SOICT 1/1/1. Muốn giống YAML
+UA-DETRAC (train stride 5) thì đặt `SETTINGS["train_stride"] = 5`.
 
 ## Trạng thái kiểm chứng
 

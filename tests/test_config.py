@@ -48,6 +48,8 @@ def test_all_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path
     [
         "fcos_r50_fpn_soict.yaml",
         "retinanet_r50_fpn_soict.yaml",
+        "detr_r50_soict.yaml",
+        "yolo26m_soict.yaml",
     ],
 )
 def test_soict_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:

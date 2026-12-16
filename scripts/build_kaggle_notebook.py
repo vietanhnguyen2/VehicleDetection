@@ -4,13 +4,14 @@ Usage:
     uv run python scripts/build_kaggle_notebook.py --model fcos
     uv run python scripts/build_kaggle_notebook.py --model retinanet
     uv run python scripts/build_kaggle_notebook.py --model detr
+    uv run python scripts/build_kaggle_notebook.py --model yolo26m
     uv run python scripts/build_kaggle_notebook.py --model faster_rcnn
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
 UA-DETRAC/SOICT config files directly as visible, editable cells loaded in memory via a custom
 `MetaPathFinder`. On Kaggle, no `git clone`, private repo credentials, or external
-`.py` files are needed — attach UA-DETRAC, select GPU, and click Run All.
+`.py` files are needed — attach UA-DETRAC or SOICT, select GPU, and click Run All.
 """
 
 from __future__ import annotations
@@ -28,14 +29,19 @@ SPLIT_CONFIG_ASSET = "configs/ua_detrac_split.json"
 
 @dataclass(frozen=True)
 class NotebookSpec:
-    """Model-specific names, configs and Kaggle output locations for one notebook."""
+    """Model-specific names, configs and Kaggle defaults for one training notebook."""
 
     model: str
     display_name: str
     ua_detrac_config: str
     soict_config: str
     experiment_id: str
+    soict_experiment_id: str
     notebook_name: str
+    requires_ultralytics: bool = False
+    has_backbone_freeze_controls: bool = True
+    default_optimizer: str = "sgd"
+    default_infer_score_thresh: float = 0.30
     # Model-specific SETTINGS defaults (e.g. optimizer LR and schedule from the model's YAML).
     settings_overrides: tuple[tuple[str, object], ...] = ()
 
@@ -51,6 +57,7 @@ NOTEBOOK_SPECS = {
         ua_detrac_config="configs/experiments/fcos_r50_fpn.yaml",
         soict_config="configs/experiments/fcos_r50_fpn_soict.yaml",
         experiment_id="exp02_fcos_r50_fpn",
+        soict_experiment_id="exp02_fcos_r50_fpn_soict",
         notebook_name="train_fcos_kaggle.ipynb",
     ),
     "retinanet": NotebookSpec(
@@ -59,6 +66,7 @@ NOTEBOOK_SPECS = {
         ua_detrac_config="configs/experiments/retinanet_r50_fpn.yaml",
         soict_config="configs/experiments/retinanet_r50_fpn_soict.yaml",
         experiment_id="exp05_retinanet_r50_fpn",
+        soict_experiment_id="exp05_retinanet_r50_fpn_soict",
         notebook_name="train_retinanet_kaggle.ipynb",
     ),
     "faster_rcnn": NotebookSpec(
@@ -66,15 +74,16 @@ NOTEBOOK_SPECS = {
         display_name="Faster R-CNN",
         ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml",
         soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
-        experiment_id="exp01_faster_rcnn_r50_fpn",
+        experiment_id="faster_rcnn_r50_fpn_imagenet_ua_detrac",
+        soict_experiment_id="faster_rcnn_r50_fpn_imagenet_soict",
         notebook_name="train_faster_rcnn_kaggle.ipynb",
-        # Schedule and train stride from configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml.
+        # None resolves schedule and warmup from the active dataset YAML
+        # (36k/3k/1k UA-DETRAC, 24k/2k/500 SOICT).
         settings_overrides=(
-            ("max_iterations", 36000),
-            ("validation_interval", 3000),
-            ("checkpoint_interval", 3000),
-            ("warmup_iters", 1000),
-            ("train_stride", 5),
+            ("max_iterations", None),
+            ("validation_interval", None),
+            ("checkpoint_interval", None),
+            ("warmup_iters", None),
         ),
     ),
     "detr": NotebookSpec(
@@ -83,13 +92,35 @@ NOTEBOOK_SPECS = {
         ua_detrac_config="configs/experiments/detr_r50.yaml",
         soict_config="configs/experiments/detr_r50_soict.yaml",
         experiment_id="exp03_detr_r50",
+        soict_experiment_id="exp03_detr_r50_soict",
         notebook_name="train_detr_kaggle.ipynb",
+        default_optimizer="adamw",
         # AdamW LR and schedule from configs/experiments/detr_r50.yaml.
         settings_overrides=(
             ("max_iterations", 20000),
             ("validation_interval", 2000),
             ("checkpoint_interval", 2000),
             ("lr", 0.0001),
+        ),
+    ),
+    "yolo26m": NotebookSpec(
+        model="yolo26m",
+        display_name="YOLO26m",
+        ua_detrac_config="configs/experiments/yolo26m.yaml",
+        soict_config="configs/experiments/yolo26m_soict.yaml",
+        experiment_id="yolo26m_ua_detrac_coco_backbone",
+        soict_experiment_id="yolo26m_soict_coco_backbone",
+        notebook_name="train_yolo26m_kaggle.ipynb",
+        requires_ultralytics=True,
+        has_backbone_freeze_controls=False,
+        default_optimizer="musgd",
+        default_infer_score_thresh=0.25,
+        # None resolves schedule from the active dataset YAML (15k UA-DETRAC / 24k SOICT).
+        settings_overrides=(
+            ("max_iterations", None),
+            ("validation_interval", None),
+            ("checkpoint_interval", None),
+            ("early_stopping_patience", None),
         ),
     ),
 }
@@ -175,6 +206,81 @@ def ensure_notebook_dependencies():
 
 ensure_notebook_dependencies()
 '''
+
+YOLO_DEPENDENCY_EXTRA_SOURCE = r'''
+
+def ensure_yolo26m_ultralytics():
+    """Ensure Ultralytics is importable for MuSGD and reading the official yolo26m.pt backbone."""
+    probe = "from ultralytics.nn.tasks import torch_safe_load; from ultralytics.optim.muon import MuSGD"
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join([str(DEPENDENCY_ROOT), env.get("PYTHONPATH", "")])
+    if subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True).returncode == 0:
+        print("Ultralytics ready (MuSGD + torch_safe_load OK).")
+        return
+
+    DEPENDENCY_ROOT.mkdir(parents=True, exist_ok=True)
+    input_root = Path("/kaggle/input")
+    wheels = sorted(input_root.rglob("ultralytics*.whl")) if input_root.is_dir() else []
+    if wheels:
+        print("Installing attached Ultralytics wheel into temp runtime dir:", wheels[0])
+        subprocess.check_call(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--no-index",
+                "--no-deps",
+                "--upgrade",
+                "--target",
+                str(DEPENDENCY_ROOT),
+                str(wheels[0]),
+            ]
+        )
+    else:
+        installed = False
+        for spec in ("ultralytics==8.4.231", "ultralytics>=8.4.0"):
+            print(f"Installing {spec} (--no-deps) into temp runtime dir...")
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--no-deps",
+                    "--upgrade",
+                    "--target",
+                    str(DEPENDENCY_ROOT),
+                    spec,
+                ]
+            )
+            if run.returncode == 0:
+                installed = True
+                break
+        if not installed:
+            raise RuntimeError(
+                "Could not install ultralytics for MuSGD / yolo26m.pt loader. "
+                "Enable Kaggle Internet or attach ultralytics-8.4.231-py3-none-any.whl."
+            )
+
+    if str(DEPENDENCY_ROOT) not in sys.path:
+        sys.path.insert(0, str(DEPENDENCY_ROOT))
+    importlib.invalidate_caches()
+    check = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True)
+    if check.returncode != 0:
+        raise RuntimeError(
+            "Ultralytics installed but MuSGD / torch_safe_load probe failed:\n"
+            + (check.stderr or check.stdout)
+        )
+    print("Ultralytics ready (MuSGD + torch_safe_load OK).")
+
+
+ensure_yolo26m_ultralytics()
+'''
+
+YOLO_DEPENDENCY_SOURCE = DEPENDENCY_SOURCE + YOLO_DEPENDENCY_EXTRA_SOURCE
 
 MODULE_SETUP_SOURCE = r'''
 # Register one notebook cell as one importable Python module.
@@ -296,59 +402,69 @@ print(
 
 def build_default_settings(spec: NotebookSpec) -> dict:
     """Default Kaggle run settings, with the model's own overrides applied last."""
-    settings = {
+    settings: dict = {
         "dataset": "ua_detrac",  # "ua_detrac" or "soict"
         "data_root": "/kaggle/input/datasets/bratjay/ua-detrac-orig",
-        "soict_data_root": "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco",
-        "output_dir": f"/kaggle/working/outputs/{spec.experiment_id}",
-        "run_name": f"{spec.experiment_id.split('_', 1)[1]}_kaggle",
+        "soict_data_root": None,  # None = auto-detect single SOICT dataset in /kaggle/input; or set explicit path
+        "output_dir": None,  # None = /kaggle/working/outputs/<experiment_id_for_dataset>
+        "run_name": None,  # None = <preset_run_name>_kaggle
         "smoke_test": False,
         "resume": None,
         "device": "auto",
         "seed": 42,
-        # Iteration-based schedule (15,000 iters ≈ 8.9 epochs at train_stride=10, batch_size=4)
+        # Schedule (None = use active dataset YAML preset; override with int if needed)
         "max_iterations": 15000,
         "validation_interval": 1500,
         "checkpoint_interval": 1500,
         "log_interval": 50,
         "timing_iters": 50,
-        # Dataset & DataLoader (num_workers=0 required for in-memory embedded modules)
-        "train_stride": 10,
-        "val_stride": 10,
-        "test_stride": 10,
+        # Dataset & DataLoader (None stride = auto per dataset: ua_detrac -> 10/10/10, soict -> 1/1/1)
+        "train_stride": None,
+        "val_stride": None,
+        "test_stride": None,
         "mask_ignored_on_train": True,
         "train_batch_size": 4,
         "eval_batch_size": 4,
         "num_workers": 0,
         # Model & optimization
         "pretrained_backbone": True,
-        "trainable_backbone_layers": 3,
-        "freeze_backbone_bn": True,
-        "lr": 0.005,
-        "warmup_iters": 500,
-        "amp_enabled": True,
-        "early_stopping_patience": 5,
-        # Train-only augmentation
-        "augment_enabled": True,
-        "horizontal_flip_prob": 0.5,
-        "color_jitter_prob": 0.8,
-        "brightness": 0.2,
-        "contrast": 0.2,
-        "saturation": 0.2,
-        "blur_prob": 0.0,
-        "grayscale_prob": 0.0,
-        # Post-training evaluation & visual inspection
-        "run_test_eval": True,
-        "infer_score_thresh": 0.30,
-        "num_visual_samples": 4,
     }
+    if spec.has_backbone_freeze_controls:
+        settings["trainable_backbone_layers"] = 3
+        settings["freeze_backbone_bn"] = True
+    else:
+        settings["backbone_weights"] = None
+    settings.update(
+        {
+            "optimizer": spec.default_optimizer,
+            "lr": 0.005,
+            "warmup_iters": 500,
+            "amp_enabled": True,
+            "early_stopping_patience": 5,
+            # Train-only augmentation
+            "augment_enabled": True,
+            "horizontal_flip_prob": 0.5,
+            "color_jitter_prob": 0.8,
+            "brightness": 0.2,
+            "contrast": 0.2,
+            "saturation": 0.2,
+            "blur_prob": 0.0,
+            "grayscale_prob": 0.0,
+            # Post-training evaluation & visual inspection
+            "run_test_eval": True,
+            "infer_score_thresh": spec.default_infer_score_thresh,
+            "num_visual_samples": 4,
+        }
+    )
     settings.update(dict(spec.settings_overrides))
     return settings
 
 
-
 PREFLIGHT_SOURCE = r'''
+import hashlib
 import json
+import tempfile
+import urllib.request
 from pathlib import Path
 
 from IPython.display import Image as IPyImage
@@ -359,13 +475,21 @@ import torch
 from src.config import load_experiment_config
 from src.data import build_dataloaders, resolve_soict_root
 
+MODEL_ARCH = "__MODEL_KEY__"
+DEFAULT_UA_DETRAC_ROOT = "/kaggle/input/datasets/bratjay/ua-detrac-orig"
+DEFAULT_DATASET_STRIDES = {
+    "ua_detrac": {"train_stride": 10, "val_stride": 10, "test_stride": 10},
+    "soict": {"train_stride": 1, "val_stride": 1, "test_stride": 1},
+}
+
 
 def is_valid_ua_detrac_root(candidate: Path) -> bool:
-    return (
-        (candidate / "DETRAC-Images" / "DETRAC-Images").is_dir()
-        and (candidate / "DETRAC-Train-Annotations-XML" / "DETRAC-Train-Annotations-XML").is_dir()
-        and (candidate / "DETRAC-Test-Annotations-XML" / "DETRAC-Test-Annotations-XML").is_dir()
+    required = (
+        "DETRAC-Images",
+        "DETRAC-Train-Annotations-XML",
+        "DETRAC-Test-Annotations-XML",
     )
+    return all((candidate / name / name).is_dir() or (candidate / name).is_dir() for name in required)
 
 
 def resolve_ua_detrac_root(configured_root, search_base: Path = Path("/kaggle/input")) -> Path:
@@ -374,8 +498,8 @@ def resolve_ua_detrac_root(configured_root, search_base: Path = Path("/kaggle/in
         if is_valid_ua_detrac_root(candidate):
             return candidate
         raise FileNotFoundError(
-            f"Invalid UA-DETRAC root: {candidate}. Expected doubled Kaggle folders "
-            "(DETRAC-Images/DETRAC-Images, DETRAC-Train-Annotations-XML/..., DETRAC-Test-Annotations-XML/...)."
+            f"Invalid UA-DETRAC root: {candidate}. Expected DETRAC-Images, "
+            "DETRAC-Train-Annotations-XML, and DETRAC-Test-Annotations-XML (flat or doubled Kaggle folders)."
         )
     for candidate in (
         search_base / "datasets" / "bratjay" / "ua-detrac-orig",
@@ -390,7 +514,7 @@ def resolve_ua_detrac_root(configured_root, search_base: Path = Path("/kaggle/in
             current, depth = queue.pop(0)
             if is_valid_ua_detrac_root(current):
                 return current
-            if depth >= 3:
+            if depth >= 5:
                 continue
             for child in sorted(current.iterdir()):
                 if child.is_dir() and child.name != "DETRAC-Images":
@@ -401,39 +525,86 @@ def resolve_ua_detrac_root(configured_root, search_base: Path = Path("/kaggle/in
     )
 
 
-DEFAULT_UA_DETRAC_ROOT = "/kaggle/input/datasets/bratjay/ua-detrac-orig"
-DEFAULT_SOICT_ROOT = "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco"
+def is_direct_soict_root(candidate: Path) -> bool:
+    has_train = (candidate / "train" / "_annotations.coco.json").is_file()
+    has_val = (
+        (candidate / "valid" / "_annotations.coco.json").is_file()
+        or (candidate / "val" / "_annotations.coco.json").is_file()
+    )
+    return has_train and has_val
 
 
 def resolve_kaggle_soict_root(configured_root, search_base: Path = Path("/kaggle/input")) -> Path:
     if configured_root is not None:
         return resolve_soict_root(configured_root)
-    for candidate in (
-        search_base / "datasets" / "phamduccuong05" / "soict-hackathon-coco",
-        search_base / "soict-hackathon-coco",
-        search_base,
-    ):
-        try:
-            return resolve_soict_root(candidate)
-        except FileNotFoundError:
-            pass
+    found: list[Path] = []
+    seen: set[Path] = set()
     if search_base.is_dir():
         queue = [(search_base, 0)]
         while queue:
             current, depth = queue.pop(0)
-            try:
-                return resolve_soict_root(current)
-            except FileNotFoundError:
-                pass
-            if depth >= 3:
+            if is_direct_soict_root(current):
+                resolved = current.resolve()
+                if resolved not in seen:
+                    seen.add(resolved)
+                    found.append(resolved)
+                continue
+            if depth >= 5:
                 continue
             for child in sorted(current.iterdir()):
                 if child.is_dir():
                     queue.append((child, depth + 1))
+    if len(found) == 1:
+        return found[0]
+    if len(found) > 1:
+        options = "\n  - ".join(str(path) for path in found)
+        raise RuntimeError(
+            "Found multiple SOICT COCO datasets under /kaggle/input:\n  - "
+            + options
+            + "\nSet SETTINGS['soict_data_root'] explicitly so you never mix v1 and v2."
+        )
     raise FileNotFoundError(
-        "Could not locate SOICT COCO dataset under /kaggle/input. Attach dataset "
-        "'phamduccuong05/soict-hackathon-coco' or set SETTINGS['soict_data_root'] explicitly."
+        "Could not locate a SOICT COCO dataset under /kaggle/input. Attach your SOICT dataset "
+        "(e.g. SOICT_HACKATHON_DATA_ver2) or set SETTINGS['soict_data_root'] explicitly."
     )
+
+
+def resolve_yolo26m_backbone_weights(
+    configured_weights,
+    search_base: Path = Path("/kaggle/input"),
+) -> Path:
+    from src.models.yolo26m.pretrained_backbone import CHECKPOINT_SHA256, CHECKPOINT_URL
+
+    def _sha256_ok(path: Path) -> bool:
+        return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == CHECKPOINT_SHA256
+
+    if configured_weights is not None:
+        candidate = Path(configured_weights).expanduser()
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Configured YOLO26m backbone weights not found: {candidate}")
+        return candidate
+
+    if search_base.is_dir():
+        matches = sorted(path for path in search_base.rglob("yolo26m.pt") if path.is_file())
+        if matches:
+            return matches[0]
+
+    cache_path = Path(tempfile.gettempdir()) / "vd_weights" / "yolo26m.pt"
+    if _sha256_ok(cache_path):
+        return cache_path
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = cache_path.with_suffix(".pt.tmp")
+    print(f"Downloading official YOLO26m COCO backbone weights -> {cache_path} ...")
+    try:
+        urllib.request.urlretrieve(CHECKPOINT_URL, tmp_path)
+        if not _sha256_ok(tmp_path):
+            raise ValueError(f"Downloaded {CHECKPOINT_URL} failed SHA-256 verification")
+        tmp_path.replace(cache_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return cache_path
 
 
 def fmt_override(value) -> str:
@@ -446,26 +617,82 @@ def fmt_override(value) -> str:
     return str(value)
 
 
+def resolve_stride(settings: dict, dataset_name: str, key: str) -> int:
+    value = settings.get(key)
+    return int(DEFAULT_DATASET_STRIDES[dataset_name][key] if value is None else value)
+
+
 def build_overrides(
     settings: dict,
+    base_config,
     dataset_name: str,
     dataset_root: Path,
     split_config: Path | None,
+    backbone_weights: Path | None = None,
 ) -> list[str]:
     smoke = bool(settings.get("smoke_test", False))
-    max_iters = 10 if smoke else int(settings["max_iterations"])
-    val_interval = 5 if smoke else int(settings["validation_interval"])
-    ckpt_interval = 5 if smoke else int(settings["checkpoint_interval"])
+    max_iters = (
+        10
+        if smoke
+        else int(
+            base_config.training.max_iterations
+            if settings.get("max_iterations") is None
+            else settings["max_iterations"]
+        )
+    )
+    val_interval = (
+        5
+        if smoke
+        else int(
+            base_config.training.validation_interval
+            if settings.get("validation_interval") is None
+            else settings["validation_interval"]
+        )
+    )
+    ckpt_interval = (
+        5
+        if smoke
+        else int(
+            base_config.training.checkpoint.interval
+            if settings.get("checkpoint_interval") is None
+            else settings["checkpoint_interval"]
+        )
+    )
     log_interval = 2 if smoke else int(settings["log_interval"])
     timing_iters = 5 if smoke else int(settings["timing_iters"])
-    warmup_iters = 2 if smoke else int(settings["warmup_iters"])
-    patience = 0 if smoke else int(settings["early_stopping_patience"])
-    run_name = (
-        f"{settings['run_name']}_smoke" if smoke else str(settings["run_name"])
+    warmup_iters = (
+        2
+        if smoke
+        else int(
+            base_config.training.scheduler.warmup_iters
+            if settings.get("warmup_iters") is None
+            else settings["warmup_iters"]
+        )
     )
-    out_dir = Path(settings["output_dir"])
+    patience = (
+        0
+        if smoke
+        else int(
+            base_config.training.early_stopping.patience
+            if settings.get("early_stopping_patience") is None
+            else settings["early_stopping_patience"]
+        )
+    )
+    base_run_name = settings.get("run_name") or f"{base_config.run_name}_kaggle"
+    run_name = f"{base_run_name}_smoke" if smoke else str(base_run_name)
+    out_dir = (
+        Path(settings["output_dir"])
+        if settings.get("output_dir")
+        else Path("/kaggle/working/outputs") / base_config.experiment_id
+    )
     if smoke:
         out_dir = out_dir.with_name(out_dir.name + "_smoke")
+
+    train_stride = resolve_stride(settings, dataset_name, "train_stride")
+    val_stride = resolve_stride(settings, dataset_name, "val_stride")
+    test_stride = resolve_stride(settings, dataset_name, "test_stride")
+    optimizer_name = settings.get("optimizer") or base_config.training.optimizer.name
+
     overrides = [
         f"run_name={fmt_override(run_name)}",
         f"seed={int(settings['seed'])}",
@@ -473,9 +700,9 @@ def build_overrides(
         f"output_dir={fmt_override(out_dir.as_posix())}",
         f"data.dataset={fmt_override(dataset_name)}",
         f"data.root={fmt_override(dataset_root.as_posix())}",
-        f"data.train_stride={int(settings['train_stride'])}",
-        f"data.val_stride={int(settings['val_stride'])}",
-        f"data.test_stride={int(settings['test_stride'])}",
+        f"data.train_stride={train_stride}",
+        f"data.val_stride={val_stride}",
+        f"data.test_stride={test_stride}",
         f"data.mask_ignored_on_train={fmt_override(bool(settings['mask_ignored_on_train']) and dataset_name == 'ua_detrac')}",
         f"data.augment_enabled={fmt_override(bool(settings['augment_enabled']))}",
         f"data.horizontal_flip_prob={float(settings['horizontal_flip_prob'])}",
@@ -490,11 +717,10 @@ def build_overrides(
         f"loader.num_workers={int(settings['num_workers'])}",
         "model.pretrained=false",
         f"model.pretrained_backbone={fmt_override(bool(settings['pretrained_backbone']))}",
-        f"model.trainable_backbone_layers={fmt_override(settings['trainable_backbone_layers'])}",
-        f"model.extra.freeze_backbone_bn={fmt_override(bool(settings.get('freeze_backbone_bn', False)))}",
         f"training.max_iterations={max_iters}",
         f"training.validation_interval={val_interval}",
         f"training.amp_enabled={fmt_override(bool(settings['amp_enabled']))}",
+        f"training.optimizer.name={fmt_override(str(optimizer_name))}",
         f"training.optimizer.lr={float(settings['lr'])}",
         f"training.scheduler.warmup_iters={warmup_iters}",
         f"training.early_stopping.patience={patience}",
@@ -504,6 +730,16 @@ def build_overrides(
         f"training.logging.log_interval={log_interval}",
         f"training.logging.timing_iters={timing_iters}",
     ]
+    if "trainable_backbone_layers" in settings:
+        overrides.append(
+            f"model.trainable_backbone_layers={fmt_override(settings['trainable_backbone_layers'])}"
+        )
+    if "freeze_backbone_bn" in settings:
+        overrides.append(
+            f"model.extra.freeze_backbone_bn={fmt_override(bool(settings['freeze_backbone_bn']))}"
+        )
+    if backbone_weights is not None:
+        overrides.append(f"model.weights={fmt_override(backbone_weights.as_posix())}")
     if split_config is not None:
         overrides.append(f"data.split_config={fmt_override(split_config.as_posix())}")
     return overrides
@@ -516,15 +752,31 @@ if DATASET_NAME == "ua_detrac":
     ACTIVE_SPLIT_CONFIG = SPLIT_CONFIG_PATH
 elif DATASET_NAME == "soict":
     BASE_CONFIG_PATH = CONFIG_PATHS["__SOICT_CONFIG__"]
-    configured_soict = SETTINGS.get("data_root")
-    if configured_soict == DEFAULT_UA_DETRAC_ROOT:
-        configured_soict = SETTINGS.get("soict_data_root", DEFAULT_SOICT_ROOT)
+    configured_soict = SETTINGS.get("soict_data_root")
+    if configured_soict is None and SETTINGS.get("data_root") not in (None, DEFAULT_UA_DETRAC_ROOT):
+        configured_soict = SETTINGS.get("data_root")
     DATASET_ROOT = resolve_kaggle_soict_root(configured_soict)
     ACTIVE_SPLIT_CONFIG = None
 else:
     raise ValueError(f"Unsupported SETTINGS['dataset']={DATASET_NAME!r}; use 'ua_detrac' or 'soict'.")
 
-COMMON_OVERRIDES = build_overrides(SETTINGS, DATASET_NAME, DATASET_ROOT, ACTIVE_SPLIT_CONFIG)
+BACKBONE_WEIGHTS_PATH = None
+if (
+    MODEL_ARCH == "yolo26m"
+    and bool(SETTINGS.get("pretrained_backbone", True))
+    and SETTINGS.get("resume") is None
+):
+    BACKBONE_WEIGHTS_PATH = resolve_yolo26m_backbone_weights(SETTINGS.get("backbone_weights"))
+
+BASE_CONFIG = load_experiment_config(BASE_CONFIG_PATH)
+COMMON_OVERRIDES = build_overrides(
+    SETTINGS,
+    BASE_CONFIG,
+    DATASET_NAME,
+    DATASET_ROOT,
+    ACTIVE_SPLIT_CONFIG,
+    backbone_weights=BACKBONE_WEIGHTS_PATH,
+)
 CONFIG = load_experiment_config(BASE_CONFIG_PATH, overrides=COMMON_OVERRIDES)
 
 OUTPUT_DIR = Path(CONFIG.output_dir)
@@ -548,14 +800,19 @@ try:
     iters_per_epoch = len(loaders.train)
     approx_epochs = CONFIG.training.max_iterations / iters_per_epoch
 
+    print(f"MODEL         : {CONFIG.model.architecture} ({CONFIG.model.variant}) | optimizer={CONFIG.training.optimizer.name}")
     print(f"DATASET       : {DATASET_NAME} @ {DATASET_ROOT}")
+    print(f"STRIDES       : train={CONFIG.data.train_stride}, val={CONFIG.data.val_stride}, test={CONFIG.data.test_stride}")
     print(f"CLASSES       : {list(CONFIG.model.class_names)}")
+    if BACKBONE_WEIGHTS_PATH is not None:
+        print(f"BACKBONE      : {BACKBONE_WEIGHTS_PATH}")
     print(f"OUTPUT_DIR    : {OUTPUT_DIR}")
     print(f"Device / AMP  : {CONFIG.resolve_device()} / amp={CONFIG.training.amp_enabled}")
     print(
         f"Schedule      : max_iterations={CONFIG.training.max_iterations:,} (≈ {approx_epochs:.2f} epochs), "
         f"val_interval={CONFIG.training.validation_interval:,}, "
-        f"ckpt_interval={CONFIG.training.checkpoint.interval:,}"
+        f"ckpt_interval={CONFIG.training.checkpoint.interval:,}, "
+        f"patience={CONFIG.training.early_stopping.patience}"
     )
     test_batches = len(loaders.test) if loaders.test is not None else 0
     print(
@@ -758,11 +1015,11 @@ if val_results:
 if SETTINGS.get("run_test_eval", False):
     chosen = BEST_WEIGHTS_PATH if BEST_WEIGHTS_PATH.is_file() else LAST_WEIGHTS_PATH
     test_json = OUTPUT_DIR / "eval_test_best.json"
-    print(f"\n========== Evaluating {chosen.name} on official test split ==========")
+    print(f"\n========== Evaluating {chosen.name} on test split ==========")
     test_results = run_eval(chosen, "test", test_json)
     print(test_json.with_suffix(".report.txt").read_text(encoding="utf-8"))
 else:
-    print("\nOfficial test split evaluation skipped (set SETTINGS['run_test_eval'] = True when finalized).")
+    print("\nTest split evaluation skipped (set SETTINGS['run_test_eval'] = True when finalized).")
 '''
 
 INFER_SOURCE = r'''
@@ -864,14 +1121,12 @@ def collect_configs(project_root: Path, spec: NotebookSpec) -> dict[str, str]:
 
 def _specialize(source: str, spec: NotebookSpec) -> str:
     """Point shared cell templates at the model's config files and display name."""
-    max_iterations = int(build_default_settings(spec)["max_iterations"])
     return (
         source.replace("__UA_DETRAC_CONFIG__", spec.ua_detrac_config)
         .replace("__SOICT_CONFIG__", spec.soict_config)
         .replace("__SPLIT_CONFIG__", SPLIT_CONFIG_ASSET)
         .replace("__MODEL_NAME__", spec.display_name)
-        .replace("__MAX_ITERATIONS__", f"{max_iterations:,}")
-        .replace("__APPROX_EPOCHS__", f"{max_iterations * EPOCHS_PER_ITERATION:.1f}")
+        .replace("__MODEL_KEY__", spec.model)
     )
 
 
@@ -888,6 +1143,116 @@ def _cell(source: str, role: str, *, name: str = "", markdown: bool = False) -> 
     if not markdown:
         cell.update(execution_count=None, outputs=[])
     return cell
+
+
+def _intro_markdown(spec: NotebookSpec) -> str:
+    defaults = build_default_settings(spec)
+    if spec.model == "yolo26m":
+        backbone_note = (
+            "bật **Internet** (để tự cài `ultralytics` cho MuSGD, cài `pycocotools` nếu thiếu và tự tải "
+            "backbone COCO `yolo26m.pt` có kiểm tra SHA-256; nếu chạy offline thì attach sẵn `yolo26m.pt` "
+            "và `ultralytics-8.4.231-py3-none-any.whl`)."
+        )
+        train_note = (
+            "**Huấn luyện theo iteration (`global_step`):** dùng `MuSGD` + `ProgLoss` (O2M→O2O) + suy luận "
+            "one-to-one không NMS; fine-tune backbone COCO lớp `0–10` (neck & hai head khởi tạo ngẫu nhiên). "
+            "Mặc định `15,000` iters trên UA-DETRAC và `24,000` iters trên SOICT (đổi được trong `SETTINGS`)."
+        )
+    else:
+        backbone_note = (
+            "bật **Internet** (để tải ImageNet V1 cho backbone ResNet50 tự viết và cài `pycocotools` nếu thiếu)."
+        )
+        if defaults["max_iterations"] is None:
+            schedule_note = (
+                "số iteration, chu kỳ val/checkpoint và warmup lấy theo YAML của dataset đang chọn "
+                "(đổi được trong `SETTINGS`)"
+            )
+        else:
+            max_iters = int(defaults["max_iterations"])
+            approx_epochs = max_iters * EPOCHS_PER_ITERATION
+            schedule_note = (
+                f"mặc định `{max_iters:,}` iterations "
+                f"(≈ {approx_epochs:.1f} epochs trên UA-DETRAC ở `train_stride=10`, `train_batch_size=4`)"
+            )
+        train_note = (
+            f"**Huấn luyện theo iteration (`global_step`):** {schedule_note}, "
+            "khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn)."
+        )
+    return f"""
+    # VehicleDetection — Standalone Kaggle Notebook: {spec.display_name} From Scratch (UA-DETRAC & SOICT)
+
+    Notebook chạy **độc lập hoàn toàn trên Kaggle**, **không cần `git clone`** hay file `.py`/`.zip` code ngoài:
+    toàn bộ code `src/` và cấu hình `configs/` của dự án được nhúng trực tiếp thành các cell Python
+    đọc được / sửa được và nạp vào bộ nhớ khi chạy **Run All**.
+
+    ### Cách chạy trên Kaggle
+    1. Add dataset vào **Input**:
+       - **UA-DETRAC:** `bratjay/ua-detrac-orig` (`SETTINGS["dataset"] = "ua_detrac"`).
+       - **SOICT (gốc hoặc `SOICT_HACKATHON_DATA_ver2`):** chỉ cần đặt `SETTINGS["dataset"] = "soict"` (để `soict_data_root = None` để tự nhận diện nếu chỉ gắn 1 dataset SOICT, hoặc điền thẳng đường dẫn nếu gắn nhiều bản SOICT).
+    2. Chọn **Accelerator → GPU** (T4 / P100) và {backbone_note}
+    3. Chạy **Run All** (khuyên đặt `SETTINGS["smoke_test"] = True` cho lần thử đầu 10 iterations trước khi train dài).
+
+    ### Luồng huấn luyện & đánh giá
+    - {train_note}
+    - **Stride tự động theo dataset:** để `train_stride / val_stride / test_stride = None` thì UA-DETRAC tự dùng `10 / 10 / 10` (đổi `test_stride = 1` cho đánh giá holdout 56,167 ảnh cuối cùng) và SOICT tự dùng **`1 / 1 / 1`** (không bao giờ bị lấy thiếu ảnh).
+    - **Eval trong quá trình train:** tự động chạy `DetectionEvaluator` (COCOeval + lọc ignore D6 cho UA-DETRAC + subgroups kích thước/che khuất D4–D5).
+    - **Lưu trọng số tự động** trong `<output_dir>/checkpoints/`:
+      - `best_weights.pth` — trọng số tốt nhất theo `val mAP@[0.50:0.95]`
+      - `final_weights.pth` — trọng số cuối cùng (**last weights**)
+      - `last_checkpoint.pth` — checkpoint đầy đủ (model + optimizer + scheduler + AMP scaler + sampler + early stopping + RNG) để **resume** giữa các phiên Kaggle 12h.
+    - **Eval cuối quá trình train:** đánh giá độc lập cả `best_weights.pth` và `final_weights.pth` trên `val`, sau đó đánh giá `best_weights.pth` trên `test`.
+    """
+
+
+def _settings_intro_markdown(spec: NotebookSpec) -> str:
+    defaults = build_default_settings(spec)
+    if spec.has_backbone_freeze_controls:
+        backbone_bullets = (
+            "- `pretrained_backbone`: mặc định `True` (nạp ImageNet V1 cho backbone ResNet50 tự viết; đặt `False` để train từ khởi tạo ngẫu nhiên).\n"
+            "- `trainable_backbone_layers`: mặc định `3` (đóng băng `conv1`, `bn1`, `layer1`; chỉ train `layer2`, `layer3`, `layer4`).\n"
+            "- `freeze_backbone_bn`: mặc định `True` (đóng băng `BatchNorm2d` trong ResNet50 để ổn định ở `batch_size=4`)."
+        )
+        if defaults["max_iterations"] is None:
+            schedule_note = (
+                "- `max_iterations` / `validation_interval` / `checkpoint_interval` / `warmup_iters`: "
+                "để `None` sẽ lấy theo YAML của dataset đang chọn; điền số nguyên nếu muốn ghi đè "
+                f"(`optimizer='{defaults['optimizer']}'`, `lr={defaults['lr']}`)."
+            )
+        else:
+            max_iters = int(defaults["max_iterations"])
+            val_interval = int(defaults["validation_interval"])
+            ckpt_interval = int(defaults["checkpoint_interval"])
+            schedule_note = (
+                f"- `max_iterations` / `validation_interval` / `checkpoint_interval`: "
+                f"mặc định `{max_iters:,} / {val_interval:,} / {ckpt_interval:,}` "
+                f"(`optimizer='{defaults['optimizer']}'`, `lr={defaults['lr']}`)."
+            )
+    else:
+        backbone_bullets = (
+            "- `pretrained_backbone`: mặc định `True` (nạp lớp `0–10` từ `yolo26m.pt` chính thức có kiểm tra SHA-256; đặt `False` để train từ đầu).\n"
+            "- `backbone_weights`: để `None` sẽ tự tìm `yolo26m.pt` trong `/kaggle/input` hoặc tự tải vào `/tmp/vd_weights/yolo26m.pt` (khi resume không cần file này).\n"
+            "- `optimizer`: mặc định `'musgd'` (dùng `MuSGD` với LR ×3 cho classification towers)."
+        )
+        schedule_note = (
+            "- `max_iterations` / `validation_interval` / `checkpoint_interval` / `early_stopping_patience`: "
+            "để `None` sẽ lấy đúng preset của dataset (`ua_detrac`: `15,000 / 1,500 / 1,500 / 5`; `soict`: `24,000 / 2,000 / 2,000 / 10`); điền số nguyên nếu muốn ghi đè."
+        )
+    return f"""
+    ## Cấu hình thí nghiệm (`SETTINGS`)
+    Chỉnh mọi tham số tại đây trước khi chạy:
+    - `dataset`: chọn `"ua_detrac"` hoặc `"soict"` (SOICT gốc hoặc `SOICT_HACKATHON_DATA_ver2`).
+    - `data_root`: đường dẫn dataset UA-DETRAC trên Kaggle (mặc định `/kaggle/input/datasets/bratjay/ua-detrac-orig`).
+    - `soict_data_root`: để `None` sẽ tự tìm dataset SOICT duy nhất trong `/kaggle/input` (báo lỗi nếu gắn từ 2 bộ SOICT trở lên để tránh nhầm v1 và v2); có thể điền thẳng đường dẫn (vd `/kaggle/input/datasets/<user>/soict-hackathon-data-ver2`).
+    - `output_dir` / `run_name`: để `None` sẽ tự đặt theo tên dataset đang chọn (vd `/kaggle/working/outputs/{spec.soict_experiment_id}` khi chọn `soict`); ghi chuỗi riêng nếu muốn tách thư mục (vd `..._v2`).
+    - `train_stride` / `val_stride` / `test_stride`: để `None` sẽ tự chọn chuẩn theo dataset (`ua_detrac`: `10 / 10 / 10`, `soict`: **`1 / 1 / 1`**).
+    - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài.
+    - `num_workers`: giữ `0` để tương thích với module nhúng trong bộ nhớ và bảo đảm resume RNG chính xác.
+    {schedule_note}
+    {backbone_bullets}
+    - `augment_enabled`: mặc định bật `RandomHorizontalFlip (0.5)` và `ColorJitter (brightness/contrast/saturation=0.2, p=0.8)` chỉ áp dụng trên tập `train`.
+    - `resume`: truyền đường dẫn `last_checkpoint.pth` từ phiên Kaggle trước nếu muốn train nối tiếp.
+    - `run_test_eval`: mặc định `True` (tự động eval `best_weights.pth` trên tập `test` sau khi xong `val`; đặt `False` nếu chỉ muốn eval `val`).
+    """
 
 
 def build_notebook(
@@ -909,33 +1274,10 @@ def build_notebook(
         for rel, text in configs.items()
     }
 
+    dep_source = YOLO_DEPENDENCY_SOURCE if spec.requires_ultralytics else DEPENDENCY_SOURCE
     cells = [
-        _cell(
-            """
-            # VehicleDetection — Standalone Kaggle Notebook: __MODEL_NAME__ From Scratch (UA-DETRAC)
-
-            Notebook chạy **độc lập hoàn toàn trên Kaggle**, **không cần `git clone`** hay file `.py` ngoài:
-            toàn bộ code `src/` và cấu hình `configs/` của dự án được nhúng trực tiếp thành các cell Python
-            đọc được / sửa được và nạp vào bộ nhớ khi chạy **Run All**.
-
-            ### Cách chạy trên Kaggle
-            1. Add dataset **UA-DETRAC** (`bratjay/ua-detrac-orig`) vào **Input** (mặc định `SETTINGS["data_root"] = "/kaggle/input/datasets/bratjay/ua-detrac-orig"`).
-            2. Chọn **Accelerator → GPU** (T4 / P100) và bật **Internet** (để tải ImageNet V1 cho backbone ResNet50 tự viết và cài `pycocotools` nếu thiếu).
-            3. Chạy **Run All** (khuyên đặt `SETTINGS["smoke_test"] = True` cho lần thử đầu 10 iterations trước khi chạy full `__MAX_ITERATIONS__` iterations).
-
-            ### Luồng huấn luyện & đánh giá
-            - **Huấn luyện theo iteration (`global_step`):** mặc định `__MAX_ITERATIONS__` iterations (≈ __APPROX_EPOCHS__ epochs ở `train_stride=10`, `train_batch_size=4`), khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn).
-            - **Eval trong quá trình train:** tự động chạy `DetectionEvaluator` (COCOeval + lọc ignore D6 + subgroups kích thước/che khuất D4–D5, có log tiến độ theo batch) mỗi `1,500` iterations và tại iteration cuối.
-            - **Lưu trọng số tự động** trong `<output_dir>/checkpoints/`:
-              - `best_weights.pth` — trọng số tốt nhất theo `val mAP@[0.50:0.95]`
-              - `final_weights.pth` — trọng số cuối cùng (**last weights**)
-              - `last_checkpoint.pth` — checkpoint đầy đủ (model + optimizer + scheduler + AMP scaler + sampler + early stopping + RNG) để **resume** giữa các phiên Kaggle 12h.
-            - **Eval cuối quá trình train:** đánh giá độc lập cả `best_weights.pth` và `final_weights.pth` trên `val` (so sánh trực tiếp), sau đó đánh giá `best_weights.pth` trên **đủ 40 video `test` (cả 4 thời tiết) với `test_stride=10`** (~5,634 ảnh; có thể đổi `test_stride=1` cho đánh giá holdout 56,167 ảnh cuối cùng của paper).
-            """,
-            "intro",
-            markdown=True,
-        ),
-        _cell(DEPENDENCY_SOURCE, "dependencies"),
+        _cell(_intro_markdown(spec), "intro", markdown=True),
+        _cell(dep_source, "dependencies"),
         _cell(
             """
             ## Embedded canonical codebase (`src/` + `configs/`)
@@ -969,33 +1311,14 @@ def build_notebook(
                 "configs",
             ),
             _cell(LOADER_SOURCE, "loader"),
-            _cell(
-                """
-                ## Cấu hình thí nghiệm (`SETTINGS`)
-                Chỉnh mọi tham số tại đây trước khi chạy:
-                - `dataset`: chọn `"ua_detrac"` hoặc `"soict"` (SOICT Hackathon 2024 Roboflow COCO).
-                - `data_root`: đường dẫn dataset UA-DETRAC trên Kaggle (mặc định `/kaggle/input/datasets/bratjay/ua-detrac-orig`).
-                - `soict_data_root`: đường dẫn dataset SOICT trên Kaggle (mặc định `/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco`; khi đổi `dataset` sang `"soict"`, notebook tự dùng đường dẫn này và bạn nhớ đổi `train_stride`/`val_stride`/`test_stride` thành `1`).
-                - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài `__MAX_ITERATIONS__` iterations.
-                - `num_workers`: giữ `0` để tương thích với module nhúng trong bộ nhớ và bảo đảm resume RNG chính xác.
-                - `pretrained_backbone`: mặc định `True` (nạp ImageNet V1 cho backbone ResNet50 tự viết; đặt `False` nếu muốn train backbone từ khởi tạo ngẫu nhiên).
-                - `trainable_backbone_layers`: mặc định `3` (đóng băng `conv1`, `bn1`, `layer1`; chỉ train `layer2`, `layer3`, `layer4`).
-                - `freeze_backbone_bn`: mặc định `True` (đóng băng toàn bộ `BatchNorm2d` trong ResNet50 — cả weight/bias lẫn running mean/var — để ổn định khi train với `batch_size=4`).
-                - `augment_enabled`: mặc định bật `RandomHorizontalFlip (0.5)` và `ColorJitter (brightness/contrast/saturation=0.2, p=0.8)` chỉ áp dụng trên tập `train`.
-                - `resume`: truyền đường dẫn `last_checkpoint.pth` từ phiên Kaggle trước nếu muốn train nối tiếp.
-                - `test_stride`: mặc định `10` (đủ 40 video test & 4 thời tiết ≈ 5,634 ảnh); đổi thành `1` khi chạy đánh giá holdout 56,167 ảnh cuối cùng cho paper.
-                - `run_test_eval`: mặc định `True` (tự động eval `best_weights.pth` trên 40 video test ở `test_stride=10` sau khi xong `val`; đặt `False` nếu chỉ muốn eval `val`).
-                """,
-                "settings_intro",
-                markdown=True,
-            ),
+            _cell(_settings_intro_markdown(spec), "settings_intro", markdown=True),
             _cell(
                 "SETTINGS = "
                 + pprint.pformat(build_default_settings(spec), sort_dicts=False, width=95)
                 + "\n",
                 "settings",
             ),
-            _cell("## Preflight: kiểm tra dataset, DataLoader & ảnh mẫu sau masking D7", "preflight_intro", markdown=True),
+            _cell("## Preflight: kiểm tra dataset, DataLoader & ảnh mẫu", "preflight_intro", markdown=True),
             _cell(PREFLIGHT_SOURCE, "preflight"),
             _cell(
                 """
@@ -1011,8 +1334,8 @@ def build_notebook(
             _cell(
                 """
                 ## Đánh giá cuối quá trình train (`best_weights.pth` vs `final_weights.pth`)
-                Chạy `src.cli.evaluate.main(...)` (COCOeval + ignore D6 + subgroups D4–D5) trên tập `val`
-                cho cả best weight và last weight, và tùy chọn chạy tập `test` chính thức.
+                Chạy `src.cli.evaluate.main(...)` (COCOeval + ignore D6 cho UA-DETRAC + subgroups D4–D5) trên tập `val`
+                cho cả best weight và last weight, và tùy chọn chạy tập `test`.
                 """,
                 "eval_intro",
                 markdown=True,
