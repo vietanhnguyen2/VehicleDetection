@@ -87,6 +87,17 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 12:10 (+07:00) — Đồng bộ `torchvision.ops.batched_nms` cho FCOS & RetinaNet trên `dev` (chỉ sửa file `.py`, chưa rebuild notebook)
+- **Việc đã làm & lý do:** Sau khi phân tích bảng benchmark Tesla T4 (nơi FCOS/RetinaNet chạy chậm hơn Faster R-CNN dù GFLOPs nhỏ hơn vì `src.ops.boxes.batched_nms` copy box sang CPU chạy vòng lặp Python còn Faster R-CNN dùng `torchvision.ops.batched_nms` C++/CUDA), người dùng chốt chuyển hậu xử lý NMS của FCOS và RetinaNet sang `torchvision.ops.batched_nms` để so sánh latency/FPS công bằng giữa các kiến trúc mà không cần train lại model. Bản NMS thuần PyTorch tham chiếu trong `src/ops/boxes.py` vẫn giữ nguyên. Theo yêu cầu người dùng, chỉ sửa các file `.py` và không đụng file benchmark hay `.ipynb` (phần rebuild benchmark notebook giao đồng đội).
+- **File đã sửa:** `src/inference/fcos/postprocess.py`, `src/inference/retinanet/postprocess.py`, `tests/test_fcos_postprocess.py` (thêm test đối chiếu `src.ops.boxes.batched_nms` khớp `torchvision.ops.batched_nms`), `docs/HANDOFF.md`.
+- **Kiểm tra đã chạy:**
+  - `ruff check src tests scripts`: pass (`All checks passed!`).
+  - `git diff --check`: pass.
+  - `pytest -q --ignore=tests/test_kaggle_notebook.py --ignore=tests/test_benchmark_notebook.py`: **`296 passed, 3 skipped`** (3 test skip ở `tests/test_yolo26m.py` do local thiếu `ultralytics` / `weights/yolo26m.pt`).
+  - **Chưa kiểm tra:** Chưa chạy `test_kaggle_notebook.py` và `test_benchmark_notebook.py` (cố ý không rebuild các file `.ipynb` theo yêu cầu người dùng — các notebook nhúng `src/` sẽ cần được rebuild lại bằng `scripts/build_kaggle_notebook.py --model all` và `scripts/build_kaggle_benchmark_notebook.py` khi muốn đồng bộ code mới vào notebook); chưa đo lại latency thật trên GPU Tesla T4.
+- **Quyết định đã chốt / Còn mở:** Chờ người dùng xác nhận commit/push (và có muốn rebuild riêng các notebook `train_*.ipynb` không, vẫn giữ nguyên không đụng `benchmark_models_kaggle.ipynb`), sau đó sang Phần 2: chốt phương án cải thiện vật thể nhỏ.
+- **Việc tiếp theo:** Commit/push thay đổi `.py` để đồng đội pull về rebuild `benchmark_models_kaggle.ipynb` và đo lại tốc độ FCOS/RetinaNet; tiếp tục chọn và triển khai phương án cải thiện `AP_small`.
+
 ### 2026-12-16 11:50 (+07:00) — Viết lại `README.md` bằng tiếng Anh trên `dev` (sau PR #22 Faster R-CNN)
 - **Việc đã làm & lý do:** Đồng bộ `dev` lên `e338d66` (gồm PR #22 Faster R-CNN tự viết từ đầu), viết lại toàn bộ `README.md` sang tiếng Anh theo đúng thứ tự người dùng duyệt: **Problem Statement → Proposed Solution → Datasets & Evaluation Protocol (UA-DETRAC, SOICT v1 seen-camera & `SOICT_HACKATHON_DATA_ver2` unseen-camera) → Models (đủ cả 5 detector tự viết từ đầu: Faster R-CNN, FCOS, RetinaNet, DETR, YOLO26m + reference adapters) → Results (khung bảng chuẩn đánh dấu `TBD` chờ số liệu thực nghiệm) → How to Run (5 notebook Kaggle độc lập, benchmark notebook, local CLI, Web GUI demo, tests & docs)**.
 - **File đã sửa:** `README.md`, `docs/HANDOFF.md`.

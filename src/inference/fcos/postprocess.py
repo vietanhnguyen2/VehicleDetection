@@ -2,7 +2,6 @@
 
 import torch
 
-from src.ops.boxes import batched_nms
 from src.ops.points import generate_points
 
 
@@ -158,18 +157,17 @@ class FCOSPostProcessor:
 
     def _merge_and_nms(self, level_detections):
         """Merge all levels of ONE image, run class NMS and keep top detections."""
+        from torchvision.ops import batched_nms
+
         boxes = torch.cat([detections["boxes"] for detections in level_detections])
         scores = torch.cat([detections["scores"] for detections in level_detections])
         labels = torch.cat([detections["labels"] for detections in level_detections])
 
-        # If every level is empty, batched_nms returns empty indices as well.
-        keep = batched_nms(
-            boxes,
-            scores,
-            labels,
-            self.nms_threshold,
-            max_detections=self.max_detections,
-        )
+        # Use Torchvision's C++/CUDA batched_nms (matching Faster R-CNN) for fair GPU latency;
+        # the pure-PyTorch reference implementation remains in src.ops.boxes.
+        keep = batched_nms(boxes.float(), scores.float(), labels, self.nms_threshold)[
+            : self.max_detections
+        ]
         return {"boxes": boxes[keep], "scores": scores[keep], "labels": labels[keep]}
 
     @staticmethod

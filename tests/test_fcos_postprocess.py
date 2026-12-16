@@ -80,3 +80,17 @@ def test_postprocess_discards_invalid_and_zero_area_boxes():
     assert output["boxes"].shape == (0, 4)
     assert output["scores"].shape == (0,)
     assert output["labels"].dtype == torch.int64
+
+
+def test_reference_batched_nms_matches_torchvision_batched_nms():
+    from torchvision.ops import batched_nms as tv_batched_nms
+
+    generator = torch.Generator().manual_seed(42)
+    starts = torch.rand((80, 2), generator=generator) * 200.0
+    boxes = torch.cat((starts, starts + 10.0 + torch.rand((80, 2), generator=generator) * 40.0), -1)
+    scores = torch.rand((80,), generator=generator)
+    labels = torch.randint(0, 4, (80,), generator=generator)
+
+    ref_keep = batched_nms(boxes, scores, labels, 0.5, max_detections=25)
+    tv_keep = tv_batched_nms(boxes, scores, labels, 0.5)[:25]
+    assert ref_keep.tolist() == tv_keep.tolist()
