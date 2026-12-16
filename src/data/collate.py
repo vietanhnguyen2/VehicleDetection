@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+import torch
 from torch import Tensor
 
 
@@ -54,3 +55,20 @@ def batch_images(
     for idx, (image, (h, w)) in enumerate(zip(images, image_sizes)):
         batched[idx, :, :h, :w] = image
     return batched, image_sizes
+
+
+def batch_images_with_mask(
+    images: Sequence[Tensor],
+    *,
+    size_divisible: int = 32,
+) -> tuple[Tensor, Tensor, list[tuple[int, int]]]:
+    """Pad images like `batch_images` and mark real pixels with 1 in a [B, H_pad, W_pad] mask.
+
+    Transformer detectors such as DETR use the mask to ignore padded positions.
+    """
+    batched, image_sizes = batch_images(images, size_divisible=size_divisible)
+    batch_size, _, pad_h, pad_w = batched.shape
+    pixel_mask = torch.zeros((batch_size, pad_h, pad_w), dtype=torch.long, device=batched.device)
+    for idx, (h, w) in enumerate(image_sizes):
+        pixel_mask[idx, :h, :w] = 1
+    return batched, pixel_mask, image_sizes

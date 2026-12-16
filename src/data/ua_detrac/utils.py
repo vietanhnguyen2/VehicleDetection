@@ -12,6 +12,13 @@ import torch
 from torch import Tensor
 
 
+def dataset_subdir(root: Path, name: str) -> Path:
+    """Resolve a flat lab directory or its same-named Kaggle subdirectory."""
+    directory = root / name
+    nested = directory / name
+    return nested if nested.is_dir() else directory
+
+
 def _read_box(node: ET.Element | None, context: str) -> list[float]:
     """Read and check an XML box: [left, top, width, height] in pixels."""
     if node is None:

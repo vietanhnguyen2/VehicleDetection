@@ -21,8 +21,9 @@ trong `tests/test_retinanet_reference.py`.
 | `src/ops/losses.py` | Sigmoid focal loss (dùng chung với FCOS) và GIoU loss cho box XYXY |
 | `src/training/retinanet/` | Gán anchor theo IoU và loss focal + box |
 | `src/inference/retinanet/postprocess.py` | Lọc score, top-k theo level, decode, clip, NMS theo lớp |
-| `src/detectors/retinanet.py` | `RetinaNetDetector` (`@register_detector("retinanet")`) |
-| `src/detectors/resnet_fpn.py` | Base dùng chung với FCOS: resize/normalize/pad, đóng băng stage và BatchNorm |
+| `src/detectors/local/retinanet.py` | `RetinaNetDetector` (`@register_detector("retinanet")`) |
+| `src/detectors/local/resnet.py` | Base dùng chung với FCOS: resize/normalize/pad theo batch |
+| `src/detectors/local/resnet.py` | Base dùng chung với FCOS và DETR: đóng băng stage và BatchNorm của ResNet50 |
 
 ## Thiết kế mặc định (theo paper)
 

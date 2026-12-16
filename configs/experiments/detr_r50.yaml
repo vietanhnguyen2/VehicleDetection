@@ -1,13 +1,10 @@
-# Baseline 3: End-to-end Transformer detector (Deformable DETR / RT-DETR / DETR via HuggingFace).
-# Swap `model.variant` to compare DETR family members without code changes:
-#   - "SenseTime/deformable-detr" (multi-scale, stronger on small vehicles)
-#   - "PekingU/rtdetr_r50vd"      (real-time hybrid encoder)
-#   - "facebook/detr-resnet-50"   (classic DETR reference)
+# Baseline 3: Original DETR with the local ResNet-50 backbone.
+# ImageNet backbone initialization is optional (model.pretrained_backbone).
 experiment_id: exp03_detr_r50
-run_name: deformable_detr_r50_baseline
+run_name: detr_resnet50_baseline
 seed: 42
 device: auto
-output_dir: outputs/exp03_detr_r50
+output_dir: outputs/exp03_detr_resnet50
 tags:
   - baseline
   - transformer
@@ -15,19 +12,35 @@ tags:
 
 model:
   architecture: detr
-  variant: SenseTime/deformable-detr
+  variant: resnet50
   num_classes: 4
   class_names: [car, bus, van, others]
-  pretrained: true
+  pretrained: false
   pretrained_backbone: true
+  trainable_backbone_layers: 3
   input_size: [540, 960]
   min_size: 540
   max_size: 960
   score_thresh: 0.05
-  nms_thresh: 0.6
   detections_per_img: 100
   extra:
     backbone_param_keywords: [backbone]
+    # Paper defaults; all are optional and shown here for reference.
+    num_queries: 100
+    hidden_dim: 256
+    num_heads: 8
+    encoder_layers: 6
+    decoder_layers: 6
+    feedforward_dim: 2048
+    dropout: 0.1
+    aux_loss: true
+    freeze_backbone_bn: true
+    matcher_class_weight: 1.0
+    matcher_l1_weight: 5.0
+    matcher_giou_weight: 2.0
+    no_object_weight: 0.1
+    l1_loss_weight: 5.0
+    giou_loss_weight: 2.0
 
 data:
   dataset: ua_detrac

@@ -12,11 +12,21 @@ from src.evaluation.metrics import (
     DetectionEvaluator,
     format_evaluation_report,
 )
+from src.evaluation.model_benchmark import (
+    RunSpec,
+    benchmark_run,
+    discover_runs,
+    format_comparison_markdown,
+)
 
 __all__ = [
     "DetectionEvaluator",
     "HAS_PYCOCOTOOLS",
+    "RunSpec",
     "benchmark_detector",
+    "benchmark_run",
+    "discover_runs",
+    "format_comparison_markdown",
     "box_ignore_fraction",
     "evaluate_detector",
     "filter_ignored_detections",

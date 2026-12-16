@@ -28,7 +28,7 @@ tốc độ hội tụ, FPS hay mức dùng VRAM trên GPU.
 
 ## 2. Kiến trúc và trọng số
 
-[Adapter](../src/detectors/yolo26m.py) nhận ảnh RGB trong khoảng [0, 1],
+[Adapter](../src/detectors/local/yolo26m.py) nhận ảnh RGB trong khoảng [0, 1],
 thêm số 0 bên phải và dưới để kích thước chung của batch chia hết cho 32.
 Model giữ độ phân giải gốc. Toàn bộ **21.779.056 tham số** đều có thể học.
 
@@ -69,7 +69,7 @@ nhân ma trận. Bản 8.4.231 nhân hệ số vào query trước, nên có th�
   `1 − CIoU` và L1 chuẩn hóa, có trọng số theo chất lượng mục tiêu.
   Với hai ảnh không có nhãn, loss tổng hữu hạn, loss box và khoảng cách đều
   bằng 0. Khi chỉ lan truyền ngược từ O2O, chỉ tham số O2O nhận gradient.
-- [ProgLoss](../src/detectors/yolo26m.py) chuyển trọng số O2M/O2O từ
+- [ProgLoss](../src/detectors/local/yolo26m.py) chuyển trọng số O2M/O2O từ
   0,8/0,2 sang 0,1/0,9 theo số bước cập nhật thành công. [Trainer](../src/training/trainer.py)
   cắt chuẩn gradient ở 10 theo preset. Nhánh xử lý tràn số AMP mới được đọc
   trong code, chưa chạy trên GPU.
@@ -159,7 +159,7 @@ bằng 0 trong ví dụ trên. Chưa đo tần suất hay tác động lên mAP 
 ### Giới hạn của adapter và evaluator là hai thiết lập riêng
 
 [`ModelConfig`](../src/config/model.py) khai báo `detections_per_img`.
-[`predict()`](../src/detectors/yolo26m.py) đọc `max_detections` từ model,
+[`predict()`](../src/detectors/local/yolo26m.py) đọc `max_detections` từ model,
 với giá trị dự phòng 100. Đổi riêng `model.detections_per_img` thành 1
 vẫn trả 100 box trên ảnh thử với ngưỡng 0. [Evaluator](../src/evaluation/metrics.py)
 đọc `evaluation.max_detections` riêng. Preset đang dùng 100 ở cả hai nơi

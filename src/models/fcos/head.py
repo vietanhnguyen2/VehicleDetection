@@ -18,6 +18,7 @@ class FCOSHead(nn.Module):
         num_classes: int,
         in_channels: int = 256,
         prior_probability: float = 0.01,
+        level_names: tuple[str, ...] = ("p3", "p4", "p5", "p6", "p7"),
     ) -> None:
         """Build shared towers for the requested foreground classes."""
         super().__init__()
@@ -27,6 +28,9 @@ class FCOSHead(nn.Module):
             raise ValueError("num_classes must be positive and exclude background")
         if not 0 < prior_probability < 1:
             raise ValueError("prior_probability must be between 0 and 1")
+        if not level_names:
+            raise ValueError("level_names must not be empty")
+        self.level_names = tuple(level_names)
 
         self.cls_tower = self._make_tower(in_channels)
         self.box_tower = self._make_tower(in_channels)

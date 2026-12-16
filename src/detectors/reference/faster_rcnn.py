@@ -1,12 +1,15 @@
-"""Faster R-CNN adapter (two-stage anchor-based baseline family)."""
+"""Torchvision Faster R-CNN reference adapter (R50-FPN, R50-FPN-v2, MobileNetV3-FPN).
+
+Registered through `src.detectors.local.faster_rcnn.build_faster_rcnn`, which builds
+the local Faster R-CNN for its variants and this adapter for the others.
+"""
 
 from __future__ import annotations
 
 from torch import nn
 
 from src.config.model import ModelConfig
-from src.detectors.registry import register_detector
-from src.detectors.torchvision_base import TorchvisionDetectionAdapter
+from src.detectors.reference.torchvision_base import TorchvisionDetectionAdapter
 
 
 def _build_torchvision_faster_rcnn(model_config: ModelConfig) -> nn.Module:
@@ -68,7 +71,6 @@ def _build_torchvision_faster_rcnn(model_config: ModelConfig) -> nn.Module:
     return detector
 
 
-@register_detector("faster_rcnn")
 class FasterRCNNAdapter(TorchvisionDetectionAdapter):
     """Two-stage Faster R-CNN detector supporting R50-FPN, R50-FPN-v2 and MobileNetV3-FPN."""
 

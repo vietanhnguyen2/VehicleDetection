@@ -144,6 +144,24 @@ def test_trained_weights_do_not_require_pretraining_file(config, tmp_path):
     torch.testing.assert_close(loaded.state_dict(), original.state_dict(), rtol=0, atol=0)
 
 
+def test_yolo26m_respects_detections_per_img_rejects_pretrained_and_exports(config, sample_batch):
+    from src.detectors import YOLO26mAdapter
+    from src.models import YOLO26m
+
+    config.model.detections_per_img = 5
+    detector = build_detector(config.model).eval()
+    assert isinstance(detector, YOLO26mAdapter)
+    assert isinstance(detector.model, YOLO26m)
+
+    preds = detector.predict(sample_batch[0], score_thresh=0.0)
+    assert len(preds) == len(sample_batch[0])
+    assert all(len(pred.boxes) <= 5 for pred in preds)
+
+    config.model.pretrained = True
+    with pytest.raises(ValueError, match="pretrained"):
+        build_detector(config.model)
+
+
 def test_official_backbone_features_and_untouched_neck_and_head(config):
     """Optional offline integration check against the official COCO file."""
     torch_safe_load = pytest.importorskip("ultralytics.nn.tasks").torch_safe_load

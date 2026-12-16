@@ -94,8 +94,8 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
   truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
 - Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
-  Ngày 2026-11-23 người dùng chốt **chỉ dùng UA-DETRAC**, không thêm dataset khác
-  (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
+  Ngày 2026-12-07 người dùng chốt hoàn tất luồng và thí nghiệm trên **UA-DETRAC trước**,
+  sau đó mới chuyển sang dataset khác. Xem `docs/HANDOFF.md` để biết các quyết định trước đó.
 - Đã hoàn tất audit/EDA, chốt quy tắc dữ liệu v1 (D1–D8) và `configs/ua_detrac_split.json`.
 - Đã xây khung code đa mô hình trong `src/` (`config`, `data` contracts + `dummy` loader,
   `models` chứa kiến trúc, `detectors` chứa registry & detector cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
@@ -119,7 +119,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   Masking ignore chạy sau augment màu để giữ xám 0.5; raw XML metadata giữ nguyên.
   `data.augment_enabled` tắt/bật toàn bộ augment; từng phương pháp có xác suất riêng (`0` là tắt).
   Theo yêu cầu người dùng, không thêm random resize, Gaussian noise hoặc crop.
-- Chưa chạy train/benchmark chính thức trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
+- Chưa hoàn tất benchmark đa mô hình trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
 - **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
   không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
   Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
@@ -129,21 +129,49 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   nhận `num_classes` rõ ràng, không phụ thuộc config VOC. Forward nhận tensor đã normalize/pad,
   trả raw predictions và P3–P7. Theo review của người dùng, đã bỏ adapter FCOS Torchvision.
   Ngày 2026-12-04 đã nối target assignment, loss và decode/NMS qua `FCOSDetector`
-  trong `src/detectors/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
+  trong `src/detectors/local/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
   Theo refactor đã duyệt, `models/fcos` chỉ chứa kiến trúc; loss/assignment ở
   `training/fcos`, decode/postprocess ở `inference/fcos`, IoU/NMS/point geometry ở `ops`.
   Base, registry và các adapter còn lại ở `detectors`; factory import từ `src.detectors`.
-  FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
+  FCOS dùng chung `ResNetFPNDetector` với RetinaNet: resize giữ tỉ lệ theo `min_size`/`max_size`
+  (không đổi kích thước khi ảnh khớp preset 540×960 trên UA-DETRAC hoặc 720×1280 trên SOICT) và
+  chuẩn hóa bằng `data/transform.py`, rồi padding theo batch qua `data/collate.py`.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
+- **Faster R-CNN (2026-12-16, nhánh `refactor/faster-rcnn-convention`):** code tự viết của người phụ trách
+  được chuyển vào codebase theo cùng convention: kiến trúc (FPN P2–P6, RPN head, RoI head) ở
+  `src/models/faster_rcnn/`, matching/sampling/loss ở `src/training/faster_rcnn/`, proposal và
+  postprocess ở `src/inference/faster_rcnn/`, anchor/box coder dùng chung `ops/anchors.py`,
+  detector `src/detectors/local/faster_rcnn.py` kế thừa `ResNetFPNDetector`. Biến thể
+  `resnet50_fpn_local` (BatchNorm, ImageNet V1 tùy chọn) và `resnet50_fpn_gn_scratch` (GroupNorm,
+  train từ đầu); biến thể khác vẫn dùng adapter Torchvision tham chiếu. Config UA-DETRAC/SOICT và
+  notebook Kaggle (`--model faster_rcnn`). Đã kiểm tra hành vi khớp bản gốc trên CPU. Xem `docs/faster_rcnn_usage.md`.
+- **DETR (2026-12-07):** biến thể `resnet50` trong `configs/experiments/detr_r50.yaml`
+  dùng DETR gốc tự viết với trainer và evaluator chung, theo cùng convention với FCOS/RetinaNet
+  (refactor 2026-12-16): kiến trúc ở `src/models/detr/`, Hungarian matcher và loss ở
+  `src/training/detr/`, decode ở `src/inference/detr/`, đổi box/GIoU ở `src/ops/boxes.py`,
+  đóng băng backbone qua `detectors/local/resnet.py` dùng chung; adapter Hugging Face tách
+  sang `detectors/reference/detr_hf.py` làm tham chiếu. Có config SOICT và notebook Kaggle
+  (`--model detr`). Xem `docs/detr_usage.md`.
+  Đã kiểm tra train, resume, evaluate và infer trên fixture UA-DETRAC bằng CPU.
+  Loader UA-DETRAC nhận cấu trúc phẳng trên lab2 và cấu trúc lồng trên Kaggle.
+  Lượt baseline trên UA-DETRAC thật dừng sớm ở bước 12.000 với mAP validation cao nhất 0,0103%. Xem `docs/HANDOFF.md`.
 - **RetinaNet (2026-12-07, nhánh `feat/retinanet-from-scratch`):** một thành viên phụ trách train RetinaNet
   tự viết; là **baseline bổ sung** ngoài bốn kiến trúc của proposal (người dùng xác nhận 2026-12-07).
   ResNet50/FPN chuyển sang `src/models/backbones/` dùng chung với FCOS (state_dict FCOS không đổi);
   head ở `models/retinanet`, anchor/box coder ở `ops/anchors.py`, matcher/loss ở `training/retinanet`,
-  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/resnet_fpn.py` cùng FCOS.
+  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/local/resnet.py` cùng FCOS.
   Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
   để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
-  `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`. Xem `docs/retinanet_usage.md`.
+  `scripts/build_kaggle_notebook.py --model fcos|retinanet|detr|faster_rcnn|all`. Xem `docs/retinanet_usage.md`.
+- **Benchmark mô hình đã train (2026-12-13):** `src.cli.compare` + notebook `notebooks/benchmark_models_kaggle.ipynb`
+  (build bằng `scripts/build_kaggle_benchmark_notebook.py`) đo mAP@0.5/mAP, tham số, GFLOPs, latency mỗi ảnh
+  (mean/p50/p95/p99, FPS) và peak VRAM cho mọi run có `resolved_config.json` + `checkpoints/best_weights.pth`,
+  batch size 1, mỗi lần một mô hình. Xem `docs/benchmark_usage.md`. Lượt Kaggle T4 ×2 ngày 2026-12-14 đã đo đủ 8 run
+  (kết quả ở `result/benchmark_kaggle_2026-12-14/`, không commit).
+  Ngày 2026-12-16 (nhánh `feat/benchmark-all-models`): benchmark chạy song song nhiều GPU (`--devices`, mỗi GPU một
+  model một lúc), `--cudnn-benchmark`, `--run-name`; input đủ 8 run (Faster R-CNN, FCOS, RetinaNet, YOLO26m × UA-DETRAC/SOICT,
+  Kaggle dataset `models`). Cả 8 weight nạp strict vào code hiện tại.
 
 - **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
   one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo
@@ -184,7 +212,7 @@ quan đến một phần nhỏ. Kiểm tra repo và yêu cầu mới nhất trư
 | Phạm vi nghiệm thu | Mức độ tích hợp/demo, tiêu chí nghiệm thu và deliverables cho các mục tiêu đã có trong proposal |
 | Bối cảnh giao thông | Việt Nam hay bối cảnh khác; giao lộ nào; góc camera cố định hay di động |
 | Lớp phương tiện | Danh sách lớp và quy tắc nhãn; có xe máy hay không |
-| Dữ liệu | Dataset: **đã chốt chỉ dùng UA-DETRAC** (2026-11-23) và **quy tắc dữ liệu v1 (D1–D8)**: xem `docs/dataset.md` mục "Quyết định dữ liệu v1" và `configs/ua_detrac_split.json`. Còn mở: stride train chính thức (5 hay 10) theo ngân sách GPU, độ phân giải đầu vào |
+| Dữ liệu | **Hoàn tất UA-DETRAC trước** (2026-12-07), theo **quy tắc dữ liệu v1 (D1–D8)** trong `docs/dataset.md` và `configs/ua_detrac_split.json`. Còn mở: stride train chính thức (5 hay 10) theo ngân sách GPU, độ phân giải đầu vào |
 | Mô hình | Phiên bản, backbone, kích thước và pretrained checkpoint cho mỗi kiến trúc |
 | Phần cứng | Máy train: lab2 (3× RTX 3090 dùng chung, chỉ dùng card trống). Còn mở: máy chạy demo, ngân sách GPU-giờ |
 | Real-time | FPS/latency mục tiêu, độ phân giải đầu vào và số luồng video |
@@ -399,7 +427,7 @@ Không tự bịa giá trị hyperparameter đã được duyệt, thời gian c
   import tuyệt đối dạng `from src.detectors import build_detector` và chạy CLI bằng
   `uv run python -m src.cli.<train|evaluate|benchmark|infer>`.
 - **Thêm model / biến thể mới:** đặt kiến trúc trong `src/models/`, detector kế thừa
-  `BaseDetectorAdapter` trong `src/detectors/`, gắn `@register_detector("<name>")`,
+  `BaseDetectorAdapter` trong `src/detectors/local/`, gắn `@register_detector("<name>")`,
   import trong `src/detectors/__init__.py` và thêm YAML trong `configs/experiments/`.
 - Ưu tiên code dễ đọc, các bước chạy rõ ràng và cấu hình có thể thay đổi.
 - Ưu tiên config và script phục vụ experiments có thể tái lập; giao diện demo chỉ

@@ -2,7 +2,6 @@
 
 import torch
 
-from src.ops.boxes import batched_nms
 from src.ops.points import generate_points
 
 
@@ -32,14 +31,21 @@ class FCOSPostProcessor:
         pre_nms_topk=1000,
         max_detections=100,
         min_box_size=0.0,
+        *,
+        level_names=("p3", "p4", "p5", "p6", "p7"),
+        strides=(8, 16, 32, 64, 128),
     ):
-        """Set score filtering, NMS and detection limits."""
+        """Set score filtering, NMS, pyramid geometry and detection limits."""
         # Settings come from the experiment configuration.
         self.score_threshold = score_threshold
         self.nms_threshold = nms_threshold
         self.pre_nms_topk = pre_nms_topk
         self.max_detections = max_detections
         self.min_box_size = min_box_size
+        if not level_names or len(level_names) != len(strides):
+            raise ValueError("level_names and strides must be non-empty and match in length")
+        self.level_names = tuple(level_names)
+        self.strides = tuple(strides)
         if not 0 <= self.score_threshold <= 1 or not 0 <= self.nms_threshold <= 1:
             raise ValueError("score_threshold and nms_threshold must be in [0, 1]")
         if any(
@@ -76,7 +82,7 @@ class FCOSPostProcessor:
     def _validate_inputs(self, predictions, image_sizes, original_sizes):
         """Check batch sizes, image extents and every level's shapes/device."""
         classification, regression, centerness = predictions
-        first = classification["p3"]
+        first = classification[self.level_names[0]]
         if first.ndim != 4 or first.shape[1] < 1:
             raise ValueError("classification must have shape [B, C, H, W] with C > 0")
         batch_size, num_classes = first.shape[:2]
@@ -158,18 +164,17 @@ class FCOSPostProcessor:
 
     def _merge_and_nms(self, level_detections):
         """Merge all levels of ONE image, run class NMS and keep top detections."""
+        from torchvision.ops import batched_nms
+
         boxes = torch.cat([detections["boxes"] for detections in level_detections])
         scores = torch.cat([detections["scores"] for detections in level_detections])
         labels = torch.cat([detections["labels"] for detections in level_detections])
 
-        # If every level is empty, batched_nms returns empty indices as well.
-        keep = batched_nms(
-            boxes,
-            scores,
-            labels,
-            self.nms_threshold,
-            max_detections=self.max_detections,
-        )
+        # Use Torchvision's C++/CUDA batched_nms (matching Faster R-CNN) for fair GPU latency;
+        # the pure-PyTorch reference implementation remains in src.ops.boxes.
+        keep = batched_nms(boxes.float(), scores.float(), labels, self.nms_threshold)[
+            : self.max_detections
+        ]
         return {"boxes": boxes[keep], "scores": scores[keep], "labels": labels[keep]}
 
     @staticmethod

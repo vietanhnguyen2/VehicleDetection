@@ -23,15 +23,48 @@ EXPERIMENTS_DIR = Path(__file__).resolve().parent.parent / "configs" / "experime
         "smoke_dummy.yaml",
         "faster_rcnn_r50_fpn.yaml",
         "fcos_r50_fpn.yaml",
+        "retinanet_r50_fpn.yaml",
         "detr_r50.yaml",
         "yolo11m.yaml",
         "yolo26m.yaml",
+        "fcos_r50_fpn_p2.yaml",
+        "retinanet_r50_fpn_small_giou.yaml",
+        "faster_rcnn_r50_fpn_small_nwd_ua_detrac.yaml",
+        "yolo26m_small_nwd.yaml",
     ],
 )
 def test_all_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:
     cfg = load_experiment_config(EXPERIMENTS_DIR / filename)
     assert cfg.model.num_classes == 4
     assert cfg.model.class_names == ("car", "bus", "van", "others")
+
+    json_copy = tmp_path / f"{cfg.experiment_id}.json"
+    yaml_copy = tmp_path / f"{cfg.experiment_id}.yaml"
+    save_experiment_config(cfg, json_copy)
+    save_experiment_config(cfg, yaml_copy)
+
+    assert load_experiment_config(json_copy) == cfg
+    assert load_experiment_config(yaml_copy) == cfg
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "fcos_r50_fpn_soict.yaml",
+        "retinanet_r50_fpn_soict.yaml",
+        "detr_r50_soict.yaml",
+        "yolo26m_soict.yaml",
+        "fcos_r50_fpn_p2_soict.yaml",
+        "retinanet_r50_fpn_small_giou_soict.yaml",
+        "faster_rcnn_r50_fpn_small_nwd_soict.yaml",
+        "yolo26m_small_nwd_soict.yaml",
+    ],
+)
+def test_soict_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:
+    cfg = load_experiment_config(EXPERIMENTS_DIR / filename)
+    assert cfg.data.dataset == "soict"
+    assert cfg.model.num_classes == 4
+    assert cfg.model.class_names == ("car", "motorbike", "tourist bus", "truck")
 
     json_copy = tmp_path / f"{cfg.experiment_id}.json"
     yaml_copy = tmp_path / f"{cfg.experiment_id}.yaml"

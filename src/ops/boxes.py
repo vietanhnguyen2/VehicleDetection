@@ -1,4 +1,4 @@
-"""Shared IoU and class-wise non-maximum suppression for XYXY boxes."""
+"""Shared IoU, GIoU, box format conversion and class-wise NMS for detection boxes."""
 
 import torch
 
@@ -26,6 +26,74 @@ def box_iou(boxes1, boxes2):
     # valid small unions by adding an arbitrary epsilon to every denominator.
     safe_union = torch.where(union > 0, union, torch.ones_like(union))
     return intersection / safe_union
+
+
+def generalized_box_iou(boxes1, boxes2):
+    """Return pairwise GIoU [N, M] for continuous XYXY boxes, using float32 for half inputs."""
+    if not boxes1.is_floating_point() or boxes1.dtype in (torch.float16, torch.bfloat16):
+        boxes1 = boxes1.float()
+    if not boxes2.is_floating_point() or boxes2.dtype in (torch.float16, torch.bfloat16):
+        boxes2 = boxes2.float()
+
+    top_left = torch.maximum(boxes1[:, None, :2], boxes2[None, :, :2])
+    bottom_right = torch.minimum(boxes1[:, None, 2:], boxes2[None, :, 2:])
+    intersection_size = (bottom_right - top_left).clamp_min(0)
+    intersection = intersection_size[..., 0] * intersection_size[..., 1]
+
+    size1 = (boxes1[:, 2:] - boxes1[:, :2]).clamp_min(0)
+    size2 = (boxes2[:, 2:] - boxes2[:, :2]).clamp_min(0)
+    union = size1.prod(dim=-1)[:, None] + size2.prod(dim=-1)[None, :] - intersection
+    iou = intersection / torch.where(union > 0, union, torch.ones_like(union))
+
+    # The smallest enclosing box penalizes pairs that do not overlap.
+    enclosing_size = (
+        torch.maximum(boxes1[:, None, 2:], boxes2[None, :, 2:])
+        - torch.minimum(boxes1[:, None, :2], boxes2[None, :, :2])
+    ).clamp_min(0)
+    enclosing = enclosing_size[..., 0] * enclosing_size[..., 1]
+    safe_enclosing = torch.where(enclosing > 0, enclosing, torch.ones_like(enclosing))
+    return iou - (enclosing - union) / safe_enclosing
+
+
+def box_cxcywh_to_xyxy(boxes):
+    """Convert [..., 4] center-size boxes to corners without clipping."""
+    center, half_size = boxes[..., :2], boxes[..., 2:] / 2
+    return torch.cat((center - half_size, center + half_size), dim=-1)
+
+
+def box_xyxy_to_cxcywh(boxes):
+    """Convert [..., 4] corner boxes to center-size boxes."""
+    top_left, bottom_right = boxes[..., :2], boxes[..., 2:]
+    return torch.cat(((top_left + bottom_right) / 2, bottom_right - top_left), dim=-1)
+
+
+def xyxy_to_normalized_cxcywh(boxes, height, width):
+    """Convert pixel [N, 4] XYXY boxes to center-size boxes normalized to [0, 1]."""
+    if boxes.numel() == 0:
+        return boxes.new_zeros((0, 4))
+    scale = boxes.new_tensor([float(width), float(height)] * 2)
+    return (box_xyxy_to_cxcywh(boxes) / scale).clamp(0.0, 1.0)
+
+
+def normalized_cxcywh_to_xyxy(boxes, height, width):
+    """Convert normalized [N, 4] center-size boxes to pixel XYXY boxes clipped to the image."""
+    if boxes.numel() == 0:
+        return boxes.new_zeros((0, 4))
+    scale = boxes.new_tensor([float(width), float(height)] * 2)
+    return torch.minimum((box_cxcywh_to_xyxy(boxes) * scale).clamp_min(0.0), scale)
+
+
+def clip_boxes_to_image(boxes, image_size):
+    """Clip [..., 4] XYXY boxes to an (height, width) image."""
+    height, width = image_size
+    limit = boxes.new_tensor((width, height, width, height))
+    return torch.minimum(boxes.clamp_min(0), limit)
+
+
+def usable_boxes(boxes, min_size=0.0):
+    """Return a mask of finite boxes with positive sides of at least min_size."""
+    sides = boxes[..., 2:] - boxes[..., :2]
+    return torch.isfinite(boxes).all(dim=-1) & (sides > 0).all(dim=-1) & (sides >= min_size).all(dim=-1)
 
 
 @torch.no_grad()

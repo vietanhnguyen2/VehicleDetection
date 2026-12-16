@@ -1,6 +1,8 @@
 # Data, checkpoints, outputs at repo root: kept locally, never committed
 /data/
 /SOICT_Hackathon_Data/
+/SOICT_HACKATHON_DATA_ver2/
+/SOICT_HACKATHON_DATA_ver2.zip
 /runs/
 /outputs/
 /checkpoints/
@@ -33,3 +35,6 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Kaggle training result zips (large, shared out of band)
+result/

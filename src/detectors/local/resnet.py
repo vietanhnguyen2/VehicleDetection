@@ -1,4 +1,4 @@
-"""Shared preprocessing and backbone freezing for local ResNet50-FPN detectors."""
+"""Bases for local detectors built on the ResNet50 backbone: freezing, preprocessing, batching."""
 
 from __future__ import annotations
 
@@ -14,18 +14,21 @@ from src.detectors.base import BaseDetectorAdapter
 RESNET_STAGES = ("conv1", "bn1", "layer1", "layer2", "layer3", "layer4")
 
 
-class ResNetFPNDetector(BaseDetectorAdapter):
-    """Base for detectors whose `self.network.backbone` is the local ResNet50.
+class ResNetBackboneDetector(BaseDetectorAdapter):
+    """Base for local detectors whose `self.network.backbone` is the local ResNet50.
 
-    Subclasses build `self.network`, then call `_configure_backbone()`.
+    Subclasses build `self.network`, then call `_configure_backbone()`. Class attributes
+    set the defaults used when the config leaves the backbone options unset.
     """
 
+    display_name = "detector"
+    default_trainable_backbone_layers = 5
+    default_freeze_backbone_bn = False
+
     def __init__(self, model_config: ModelConfig) -> None:
-        """Validate the shared variant/pretraining options and build preprocessing."""
+        """Reject detector-level pretraining and build aspect-preserving preprocessing."""
         super().__init__(model_config)
         name = type(self).display_name
-        if model_config.variant.lower() not in {"resnet50_fpn", "default"}:
-            raise ValueError(f"{name} supports the resnet50_fpn variant")
         if model_config.pretrained:
             raise ValueError(
                 f"Local {name} has no pretrained detector weights; set model.pretrained=false. "
@@ -40,8 +43,6 @@ class ResNetFPNDetector(BaseDetectorAdapter):
         self._frozen_stages: tuple[str, ...] = ()
         self._freeze_backbone_bn = False
 
-    display_name = "detector"
-
     @property
     def _backbone(self) -> nn.Module:
         return self.network.backbone
@@ -49,7 +50,7 @@ class ResNetFPNDetector(BaseDetectorAdapter):
     def _configure_backbone(self) -> None:
         """Freeze early ResNet stages and, optionally, every backbone BatchNorm."""
         trainable = self.model_config.trainable_backbone_layers
-        trainable = 5 if trainable is None else trainable
+        trainable = self.default_trainable_backbone_layers if trainable is None else trainable
         stages = ("layer4", "layer3", "layer2", "layer1", "conv1")[:trainable]
         if trainable == 5:
             stages += ("bn1",)
@@ -57,7 +58,9 @@ class ResNetFPNDetector(BaseDetectorAdapter):
         for name in self._frozen_stages:
             getattr(self._backbone, name).requires_grad_(False)
 
-        freeze_bn = self.model_config.extra.get("freeze_backbone_bn", False)
+        freeze_bn = self.model_config.extra.get(
+            "freeze_backbone_bn", self.default_freeze_backbone_bn
+        )
         if not isinstance(freeze_bn, bool):
             raise ValueError("model.extra.freeze_backbone_bn must be a boolean")
         self._freeze_backbone_bn = freeze_bn
@@ -77,6 +80,32 @@ class ResNetFPNDetector(BaseDetectorAdapter):
                 if isinstance(module, torch.nn.modules.batchnorm._BatchNorm):
                     module.eval()
         return self
+
+    def _run_in_eval_mode(self, fn):
+        """Call fn() in eval mode, then restore every submodule's previous mode."""
+        modes = {module: module.training for module in self.modules()}
+        self.eval()
+        try:
+            return fn()
+        finally:
+            for module, mode in modes.items():
+                module.training = mode
+
+
+class ResNetFPNDetector(ResNetBackboneDetector):
+    """Base for detectors whose `self.network.backbone` is the local ResNet50 with an FPN.
+
+    Subclasses build `self.network`, then call `_configure_backbone()`.
+    """
+
+    supported_variants = frozenset({"resnet50_fpn", "default"})
+
+    def __init__(self, model_config: ModelConfig) -> None:
+        """Validate the variant, then build preprocessing and pretraining checks."""
+        name = type(self).display_name
+        if model_config.variant.lower() not in self.supported_variants:
+            raise ValueError(f"{name} supports variants {sorted(self.supported_variants)}")
+        super().__init__(model_config)
 
     def _prepare_images(self, images, targets=None):
         """Resize keeping aspect ratio, normalize canonical images and pad the batch."""
@@ -101,13 +130,3 @@ class ResNetFPNDetector(BaseDetectorAdapter):
 
         batch, image_sizes = batch_images(prepared_images)
         return batch, image_sizes, original_sizes, prepared_targets
-
-    def _run_in_eval_mode(self, fn):
-        """Call fn() in eval mode, then restore every submodule's previous mode."""
-        modes = {module: module.training for module in self.modules()}
-        self.eval()
-        try:
-            return fn()
-        finally:
-            for module, mode in modes.items():
-                module.training = mode

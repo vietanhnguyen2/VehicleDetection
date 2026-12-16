@@ -14,6 +14,7 @@ from src.config.experiment import ExperimentConfig
 from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
 from src.detectors.base import BaseDetectorAdapter
+from src.detectors.local.variants import is_local_detector
 from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 
@@ -88,12 +89,9 @@ class DetectorPredictor:
             raise FileNotFoundError(f"Weights file not found: {weights_path}")
         target_device = torch.device(device or config.resolve_device())
         model_config = config.model
-        if weights_path is not None and model_config.architecture == "fcos":
-            # Local weights already include the backbone; skip ImageNet loading.
+        if weights_path is not None and is_local_detector(model_config):
+            # Local weights already include the full model; skip external backbone loading.
             model_config = replace(model_config, pretrained=False, pretrained_backbone=False)
-        if weights_path is not None and model_config.architecture == "yolo26m":
-            # A trained checkpoint already contains the fine-tuned backbone.
-            model_config = replace(model_config, pretrained_backbone=False)
         model = build_detector(model_config)
         if weights_path is not None:
             load_weights(model, weights_path, strict=True)
