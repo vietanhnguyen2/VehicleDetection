@@ -98,11 +98,13 @@ class ResNetFPNDetector(ResNetBackboneDetector):
     Subclasses build `self.network`, then call `_configure_backbone()`.
     """
 
+    supported_variants = frozenset({"resnet50_fpn", "default"})
+
     def __init__(self, model_config: ModelConfig) -> None:
-        """Validate the shared variant, then build preprocessing and pretraining checks."""
+        """Validate the variant, then build preprocessing and pretraining checks."""
         name = type(self).display_name
-        if model_config.variant.lower() not in {"resnet50_fpn", "default"}:
-            raise ValueError(f"{name} supports the resnet50_fpn variant")
+        if model_config.variant.lower() not in self.supported_variants:
+            raise ValueError(f"{name} supports variants {sorted(self.supported_variants)}")
         super().__init__(model_config)
 
     def _prepare_images(self, images, targets=None):
