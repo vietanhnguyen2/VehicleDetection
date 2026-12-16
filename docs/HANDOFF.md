@@ -87,6 +87,13 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 (benchmark đủ 8 run trên code hiện tại, nhánh `feat/benchmark-all-models`)
+- Người dùng yêu cầu build benchmark sau khi Faster R-CNN vào `dev` (PR #22). Chuyển phần benchmark chưa commit trên `feat/model-benchmark` sang nhánh mới từ `dev`: `--devices` (một tiến trình con mỗi GPU, chia run xoay vòng theo dataset), `--run-name`, `--cudnn-benchmark`, notebook `devices="auto"`, bảng 8 run trong `docs/benchmark_usage.md`, test cho run YOLO26m và Faster R-CNN local.
+- Phần `evaluation.score_thresh` trùng với fix đã có trên `dev` (844f117); giữ bản của `dev`.
+- Kiểm chứng trên CPU: cả 8 `best_weights.pth` thật (`result/kaggle_models/`, không commit) nạp strict qua `benchmark_overrides` vào code hiện tại. Với weight thật, Faster R-CNN bản mới (PR #22) cho prediction trùng bản gốc (box lệch ≤ 6e-5 px, label giống hệt).
+- Lượt chạy Kaggle ngày 2026-12-14 (T4 ×2, code trên `feat/model-benchmark`) đã có bảng 8 run ở `result/benchmark_kaggle_2026-12-14/` (không commit). Chưa chạy lại notebook build từ nhánh này trên Kaggle. Latency FCOS/RetinaNet trong bảng đó đo với NMS cũ (`src.ops.boxes.batched_nms` chạy trên CPU); sau 9ed96bf hai model dùng `torchvision.ops.batched_nms`, nên cần chạy lại benchmark để có số latency công bằng.
+- Đã merge `dev` (9ed96bf) và build lại notebook benchmark cùng các notebook train để nhúng hậu xử lý NMS mới.
+
 ### 2026-12-16 12:10 (+07:00) — Đồng bộ `torchvision.ops.batched_nms` cho FCOS & RetinaNet trên `dev` (chỉ sửa file `.py`, chưa rebuild notebook)
 - **Việc đã làm & lý do:** Sau khi phân tích bảng benchmark Tesla T4 (nơi FCOS/RetinaNet chạy chậm hơn Faster R-CNN dù GFLOPs nhỏ hơn vì `src.ops.boxes.batched_nms` copy box sang CPU chạy vòng lặp Python còn Faster R-CNN dùng `torchvision.ops.batched_nms` C++/CUDA), người dùng chốt chuyển hậu xử lý NMS của FCOS và RetinaNet sang `torchvision.ops.batched_nms` để so sánh latency/FPS công bằng giữa các kiến trúc mà không cần train lại model. Bản NMS thuần PyTorch tham chiếu trong `src/ops/boxes.py` vẫn giữ nguyên. Theo yêu cầu người dùng, chỉ sửa các file `.py` và không đụng file benchmark hay `.ipynb` (phần rebuild benchmark notebook giao đồng đội).
 - **File đã sửa:** `src/inference/fcos/postprocess.py`, `src/inference/retinanet/postprocess.py`, `tests/test_fcos_postprocess.py` (thêm test đối chiếu `src.ops.boxes.batched_nms` khớp `torchvision.ops.batched_nms`), `docs/HANDOFF.md`.

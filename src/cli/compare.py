@@ -20,8 +20,14 @@ import argparse
 import csv
 import json
 import logging
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Sequence
+
+import torch
 
 from src.evaluation.model_benchmark import (
     DEFAULT_WEIGHTS_NAMES,
@@ -73,8 +79,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-images", type=int, default=None, help="Limit images per run (smoke tests)")
     parser.add_argument("--amp", action="store_true", help="Time with fp16 autocast instead of fp32")
     parser.add_argument("--no-flops", action="store_true", help="Skip the GFLOPs count")
+    parser.add_argument(
+        "--cudnn-benchmark",
+        action="store_true",
+        help="Set torch.backends.cudnn.benchmark=True (cuDNN picks the fastest conv per input shape)",
+    )
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--device", default=None, help="Override device (cuda, cuda:0, cpu)")
+    parser.add_argument(
+        "--devices",
+        default=None,
+        help="Comma-separated devices, e.g. cuda:0,cuda:1: one worker process per device, each "
+        "benchmarking its share of the runs one model at a time (latency stays single-model per GPU)",
+    )
+    parser.add_argument(
+        "--run-name", action="append", default=[], help="Keep only the run with exactly this name (repeatable)"
+    )
     parser.add_argument("--output-dir", default="outputs/model_benchmark")
     parser.add_argument("--skip-existing", action="store_true", help="Reuse finished per-run JSON files")
     parser.add_argument("--list", action="store_true", help="Only list the runs that would be benchmarked")
@@ -94,11 +114,119 @@ def collect_runs(args: argparse.Namespace) -> list[RunSpec]:
         runs.append(RunSpec(name=raw.experiment_id, config_path=config, weights_path=weights))
     if args.only:
         runs = [r for r in runs if any(token in r.name for token in args.only)]
+    if args.run_name:
+        wanted = set(args.run_name)
+        runs = [r for r in runs if r.name in wanted]
     names = [r.name for r in runs]
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:
         raise ValueError(f"Duplicate run names: {duplicates}; use --only or explicit --run")
     return runs
+
+
+def run_json_path(runs_dir: Path, name: str) -> Path:
+    return runs_dir / f"{name.replace('/', '_').replace('@', '__')}.json"
+
+
+def assign_runs(runs: Sequence[tuple[str, str]], num_workers: int) -> list[list[str]]:
+    """Deal (name, dataset) runs round-robin, dataset by dataset, so each worker gets a similar mix."""
+    groups: list[list[str]] = [[] for _ in range(num_workers)]
+    slot = 0
+    for dataset in sorted({dataset for _, dataset in runs}):
+        for name in sorted(name for name, d in runs if d == dataset):
+            groups[slot % num_workers].append(name)
+            slot += 1
+    return groups
+
+
+def _strip_options(argv: Sequence[str], options: set[str]) -> list[str]:
+    """Drop "--opt value" and "--opt=value" for every option in options."""
+    out: list[str] = []
+    skip_next = False
+    for token in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if token in options:
+            skip_next = True
+            continue
+        if "=" in token and token.split("=", 1)[0] in options:
+            continue
+        out.append(token)
+    return out
+
+
+def _worker_env_and_device(device: str) -> tuple[dict[str, str], str]:
+    """Pin a CUDA worker to one physical GPU (it sees it as cuda:0); CPU workers run unchanged."""
+    env = dict(os.environ)
+    if not device.startswith("cuda"):
+        return env, device
+    index = device.split(":", 1)[1] if ":" in device else "0"
+    visible = env.get("CUDA_VISIBLE_DEVICES")
+    if visible:
+        index = visible.split(",")[int(index)].strip()
+    env["CUDA_VISIBLE_DEVICES"] = index
+    return env, "cuda:0"
+
+
+def run_parallel(raw_argv: Sequence[str], runs: list[RunSpec], devices: list[str], output_dir: Path) -> int:
+    """Benchmark runs on several devices at once: one subprocess per device, merged summary at the end."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    datasets = [(run.name, load_run_config(run).data.dataset) for run in runs]
+    base_argv = _strip_options(raw_argv, {"--devices", "--device", "--run-name"})
+    workers = []
+    for index, (device, names) in enumerate(zip(devices, assign_runs(datasets, len(devices)))):
+        if not names:
+            continue
+        env, worker_device = _worker_env_and_device(device)
+        argv = [*base_argv, "--device", worker_device]
+        for name in names:
+            argv += ["--run-name", name]
+        tag = f"worker{index}_{device.replace(':', '')}"
+        log_path = output_dir / f"{tag}.log"
+        handle = log_path.open("wb")
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-m", "src.cli.compare", *argv],
+            env=env,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+        )
+        workers.append({"tag": tag, "process": process, "log": log_path, "handle": handle, "offset": 0})
+        logger.info("%s on %s: %s", tag, device, ", ".join(names))
+
+    def drain() -> None:
+        for worker in workers:
+            with worker["log"].open("rb") as log:
+                log.seek(worker["offset"])
+                chunk = log.read()
+            end = chunk.rfind(b"\n") + 1
+            if end == 0:
+                continue
+            worker["offset"] += end
+            for line in chunk[:end].decode("utf-8", errors="replace").splitlines():
+                print(f"[{worker['tag']}] {line}", flush=True)
+
+    while any(worker["process"].poll() is None for worker in workers):
+        drain()
+        time.sleep(2.0)
+    drain()
+    for worker in workers:
+        worker["handle"].close()
+        if worker["process"].returncode not in (0, 1):
+            logger.error("%s exited with code %s; see %s", worker["tag"], worker["process"].returncode, worker["log"])
+
+    results = []
+    for run in runs:
+        path = run_json_path(output_dir / "runs", run.name)
+        if path.is_file():
+            results.append(json.loads(path.read_text(encoding="utf-8")))
+        else:
+            results.append(failed_result(run, RuntimeError(f"worker produced no result; see {output_dir}/*.log")))
+    table = write_summary(results, output_dir)
+    print(table)
+    logger.info("Merged %d runs from %d workers into %s", len(results), len(workers), output_dir)
+    workers_ok = all(worker["process"].returncode == 0 for worker in workers)
+    return 0 if workers_ok and all(r["status"] == "ok" for r in results) else 1
 
 
 def write_summary(results: list[dict], output_dir: Path) -> str:
@@ -132,6 +260,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.list:
         return 0
 
+    devices = [d.strip() for d in (args.devices or "").split(",") if d.strip()]
+    if len(devices) > 1:
+        raw_argv = list(sys.argv[1:] if argv is None else argv)
+        return run_parallel(raw_argv, runs, devices, Path(args.output_dir))
+    if devices:
+        args.device = devices[0]
+
+    # Recorded per run in hardware.cudnn_benchmark. Warmup on the first image absorbs the
+    # autotuning for fixed-size inputs; a dataset with many image sizes retunes on each new size.
+    torch.backends.cudnn.benchmark = bool(args.cudnn_benchmark)
+
     data_roots = dict(args.data_root)
     test_strides = {k: int(v) for k, v in args.test_stride}
     output_dir = Path(args.output_dir)
@@ -140,7 +279,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     results: list[dict] = []
     for index, run in enumerate(runs, start=1):
-        run_json = runs_dir / f"{run.name.replace('/', '_').replace('@', '__')}.json"
+        run_json = run_json_path(runs_dir, run.name)
         if args.skip_existing and run_json.is_file():
             previous = json.loads(run_json.read_text(encoding="utf-8"))
             if previous.get("status") == "ok":

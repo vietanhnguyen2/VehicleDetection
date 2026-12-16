@@ -5,7 +5,7 @@ Usage:
 
 The notebook embeds all runtime `src/` modules (same mechanism as the training notebooks),
 finds every training output folder under `/kaggle/input` (`resolved_config.json` +
-`checkpoints/best_weights.pth`), and runs `src.cli.compare` on them one model at a time:
+`checkpoints/best_weights.pth`), and runs `src.cli.compare` on them, one model per GPU at a time (several GPUs split the runs):
 mAP@0.5 / mAP@[.5:.95], parameter count, GFLOPs and per-image latency (mean, p50, p95, p99, FPS).
 """
 
@@ -43,10 +43,12 @@ SETTINGS = {
     "soict_root": "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco",
     "split": "test",
     "test_stride": {"ua_detrac": 10, "soict": 1},
-    # Timing: batch size 1, one model on the GPU at a time.
-    "device": "cuda:0",
+    # Timing: batch size 1, one model per GPU at a time. "auto" = every visible GPU (Kaggle T4 x2 ->
+    # one worker process per GPU, runs split between them); or a list such as ["cuda:0"].
+    "devices": "auto",
     "warmup_iters": 20,
     "amp": False,  # False = fp32 (same precision as training-time evaluation)
+    "cudnn_benchmark": True,  # cuDNN autotunes conv algorithms; UA-DETRAC images share one size
     "measure_flops": True,
     "max_images": None,  # e.g. 50 for a quick smoke run
     "num_workers": 0,  # keep 0: embedded modules live only in this kernel's memory
@@ -108,14 +110,24 @@ if soict_root is not None:
 
 print("Dataset roots:", {k: str(v) for k, v in DATA_ROOTS.items()} or "none found")
 if torch.cuda.is_available():
-    props = torch.cuda.get_device_properties(0)
-    print(f"GPU: {props.name} | {props.total_memory / 2**30:.1f} GiB | models are benchmarked one at a time")
+    for index in range(torch.cuda.device_count()):
+        props = torch.cuda.get_device_properties(index)
+        print(f"GPU {index}: {props.name} | {props.total_memory / 2**30:.1f} GiB")
+    print("Each GPU benchmarks one model at a time; several GPUs split the runs between worker processes.")
 else:
     print("WARNING: no GPU attached; latency numbers will be CPU numbers.")
 '''
 
 LIST_SOURCE = r'''
 from src.cli.compare import main as compare_main
+
+
+def resolve_devices(setting) -> list[str]:
+    if not torch.cuda.is_available():
+        return []
+    if setting == "auto":
+        return [f"cuda:{index}" for index in range(torch.cuda.device_count())]
+    return list(setting)
 
 
 def build_argv(settings: dict) -> list[str]:
@@ -132,12 +144,17 @@ def build_argv(settings: dict) -> list[str]:
     argv += ["--warmup-iters", str(int(settings["warmup_iters"]))]
     argv += ["--num-workers", str(int(settings["num_workers"]))]
     argv += ["--output-dir", settings["output_dir"]]
-    if settings["device"] and torch.cuda.is_available():
-        argv += ["--device", settings["device"]]
+    devices = resolve_devices(settings["devices"])
+    if len(devices) > 1:
+        argv += ["--devices", ",".join(devices)]
+    elif devices:
+        argv += ["--device", devices[0]]
     if settings["max_images"]:
         argv += ["--max-images", str(int(settings["max_images"]))]
     if settings["amp"]:
         argv.append("--amp")
+    if settings["cudnn_benchmark"]:
+        argv.append("--cudnn-benchmark")
     if not settings["measure_flops"]:
         argv.append("--no-flops")
     if settings["skip_existing"]:
@@ -152,6 +169,16 @@ compare_main([*ARGV, "--list"])
 
 RUN_SOURCE = r'''
 import gc
+import os
+import tempfile
+
+# Worker processes (one per GPU) import src from disk: write the embedded modules out once.
+VD_SRC_ROOT = Path(tempfile.gettempdir()) / "vd_src"
+for module_name, item in EMBEDDED_SOURCES.items():
+    target = VD_SRC_ROOT / (item["path"] or module_name.replace(".", "/") + "/__init__.py")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(item["source"], encoding="utf-8")
+os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [str(VD_SRC_ROOT), os.environ.get("PYTHONPATH")]))
 
 gc.collect()
 if torch.cuda.is_available():
@@ -213,11 +240,33 @@ def build_notebook(project_root: str | Path, output_path: str | Path | None = No
             ### Cách chạy
             1. **Input:** thêm dataset UA-DETRAC (`bratjay/ua-detrac-orig`) và/hoặc SOICT, cùng các thư mục output đã train
                (mỗi run cần `resolved_config.json` và `checkpoints/best_weights.pth`; zip từ notebook train giải nén là đủ).
-            2. **Accelerator:** GPU (T4/P100). Notebook dùng `cuda:0`.
+               Các run đã có (4 kiến trúc × 2 dataset = 8 run):
+
+               | Run (`experiment_id`) | Mô hình | Dataset | Nguồn |
+               | --- | --- | --- | --- |
+               | `faster_rcnn_r50_fpn_imagenet_ua_detrac` | Faster R-CNN (local R50-FPN) | UA-DETRAC | `models` (`vd-trained-models-v3.zip`) |
+               | `faster_rcnn_r50_fpn_imagenet_soict` | Faster R-CNN (local R50-FPN) | SOICT | `models` (`vd-trained-models-v3.zip`) |
+               | `exp02_fcos_r50_fpn` | FCOS | UA-DETRAC | `models` (`vd-trained-models-v3.zip`) |
+               | `exp02_fcos_r50_fpn_soict` | FCOS | SOICT | `models` (`vd-trained-models-v3.zip`) |
+               | `exp05_retinanet_r50_fpn` | RetinaNet | UA-DETRAC | `models` (`vd-trained-models-v3.zip`) |
+               | `exp05_retinanet_r50_fpn_soict` | RetinaNet | SOICT | `models` (`vd-trained-models-v3.zip`) |
+               | `yolo26m_ua_detrac_coco_backbone_musgd` | YOLO26m | UA-DETRAC | `models` (`vd-trained-models-v3.zip`) |
+               | `yolo26m_soict_coco_backbone_musgd` | YOLO26m | SOICT | `models` (`vd-trained-models-v3.zip`) |
+
+               Cả 8 run nằm trong Kaggle dataset `models` (`vd-trained-models-v3.zip`, chỉ giữ `best_weights.pth`).
+               Không cần `yolo26m.pt` COCO
+               hay `ultralytics`; Faster R-CNN cũng không cần tải ImageNet: benchmark tắt `pretrained_backbone` và nạp
+               toàn bộ tham số từ weight đã train. Ô "Danh sách run" phải in đủ 8 dòng trước khi đo.
+            2. **Accelerator:** GPU T4 ×2. `devices="auto"` dùng mọi GPU: mỗi GPU một tiến trình, chia 8 run
+               (trộn đều UA-DETRAC/SOICT), mỗi GPU vẫn chỉ đo **một model một lúc** nên latency không bị lẫn. Log mỗi
+               tiến trình có tiền tố `[worker0_cuda0]`/`[worker1_cuda1]`, bảng tổng hợp gộp lại ở cuối.
             3. Chạy **Run All**. Kết quả ở `/kaggle/working/model_benchmark/`: `summary.md`, `summary.csv`, `summary.json`
                và `runs/<name>.json` (đủ metrics, subgroup và latency từng ảnh).
 
-            Mô hình mới (Faster R-CNN, DETR, YOLO, …) chỉ cần được đăng ký trong `src/detectors` và có cùng cấu trúc output;
+            **mAP** dùng `evaluation.score_thresh` trong config nếu có (YOLO26m: 0.001, như eval lúc train),
+            nếu không thì dùng `model.score_thresh`. Ngưỡng thực tế được ghi ở cột `score_thresh`.
+
+            Mô hình mới (DETR, …) chỉ cần được đăng ký trong `src/detectors` và có cùng cấu trúc output;
             build lại notebook bằng `uv run python scripts/build_kaggle_benchmark_notebook.py`.
             """,
             "intro",
@@ -256,6 +305,9 @@ def build_notebook(project_root: str | Path, output_path: str | Path | None = No
                 - `only`: lọc run theo tên (vd. `["soict"]`). Ô kế tiếp in danh sách run tìm được trước khi chạy.
                 - `test_stride`: UA-DETRAC mặc định 10 (~5,6k ảnh test, giống eval cuối notebook train); đổi 1 cho holdout đầy đủ.
                 - `amp`: `False` đo fp32; `True` đo với fp16 autocast (ghi trong cột precision).
+                - `cudnn_benchmark`: `True` để cuDNN tự chọn thuật toán conv nhanh nhất theo kích thước ảnh
+                  (warmup trên ảnh đầu hấp thụ thời gian dò; ghi trong `hardware.cudnn_benchmark` và dòng Hardware của bảng).
+                - `devices`: `"auto"` = mọi GPU thấy được (T4 ×2 → 2 tiến trình chạy song song); `["cuda:0"]` = một GPU, chạy ngay trong kernel.
                 - `max_images`: đặt số nhỏ (vd. 50) để chạy thử nhanh.
                 """,
                 "settings_intro",
@@ -265,7 +317,7 @@ def build_notebook(project_root: str | Path, output_path: str | Path | None = No
             _cell(RESOLVE_SOURCE, "resolve"),
             _cell("## Danh sách run sẽ benchmark", "list_intro", markdown=True),
             _cell(LIST_SOURCE.replace("__SPLIT_CONFIG__", SPLIT_CONFIG_ASSET), "list"),
-            _cell("## Chạy benchmark (từng mô hình một)", "run_intro", markdown=True),
+            _cell("## Chạy benchmark (mỗi GPU một mô hình một lúc)", "run_intro", markdown=True),
             _cell(RUN_SOURCE, "run"),
             _cell("## Bảng tổng hợp", "report_intro", markdown=True),
             _cell(REPORT_SOURCE, "report"),
