@@ -136,6 +136,14 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
+- **RetinaNet (2026-12-07, nhánh `feat/retinanet-from-scratch`):** một thành viên phụ trách train RetinaNet
+  tự viết; là **baseline bổ sung** ngoài bốn kiến trúc của proposal (người dùng xác nhận 2026-12-07).
+  ResNet50/FPN chuyển sang `src/models/backbones/` dùng chung với FCOS (state_dict FCOS không đổi);
+  head ở `models/retinanet`, anchor/box coder ở `ops/anchors.py`, matcher/loss ở `training/retinanet`,
+  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/resnet_fpn.py` cùng FCOS.
+  Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
+  để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
+  `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`. Xem `docs/retinanet_usage.md`.
 
 - **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
   one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo

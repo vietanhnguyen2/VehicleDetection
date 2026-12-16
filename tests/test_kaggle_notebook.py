@@ -1,4 +1,4 @@
-"""Verification for the standalone Kaggle FCOS training notebook."""
+"""Verification for the standalone Kaggle FCOS and RetinaNet training notebooks."""
 
 from __future__ import annotations
 
@@ -9,10 +9,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from scripts.build_fcos_kaggle_notebook import CONFIG_ASSETS, SETTINGS, build_notebook
+from scripts.build_kaggle_notebook import NOTEBOOK_SPECS, build_default_settings
+from scripts.build_kaggle_notebook import build_notebook as build_model_notebook
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK_PATH = ROOT / "notebooks" / "train_fcos_kaggle.ipynb"
+NOTEBOOK_PATHS = {
+    model: ROOT / "notebooks" / spec.notebook_name for model, spec in NOTEBOOK_SPECS.items()
+}
 
 
 def _cell_text(cell: dict) -> str:
@@ -109,7 +116,44 @@ def test_default_settings_use_kaggle_dataset_path_and_safe_defaults() -> None:
     assert SETTINGS["resume"] is None
 
 
-def test_isolated_execution_without_checkout_trains_evaluates_and_infers(tmp_path: Path) -> None:
+def test_retinanet_notebook_is_checked_in_and_differs_from_fcos_only_by_model() -> None:
+    retina = build_model_notebook(ROOT, model="retinanet")
+    assert retina == build_model_notebook(ROOT, model="retinanet")
+    assert json.loads(NOTEBOOK_PATHS["retinanet"].read_text(encoding="utf-8")) == retina
+    assert {
+        "src.detectors.retinanet",
+        "src.models.retinanet.retinanet",
+        "src.ops.anchors",
+        "src.training.retinanet.anchor_matching",
+        "src.inference.retinanet.postprocess",
+    }.issubset(retina["metadata"]["vd_source_manifest"])
+    assert set(retina["metadata"]["vd_config_sha256"]) == set(NOTEBOOK_SPECS["retinanet"].config_assets)
+
+    fcos = build_notebook(ROOT)
+    fcos_cells = {c["id"]: _cell_text(c) for c in fcos["cells"]}
+    for cell in retina["cells"]:
+        role = cell["metadata"]["vd_role"]
+        if role in {"source", "module_setup", "configs", "settings"}:
+            continue
+        expected = (
+            fcos_cells[cell["id"]]
+            .replace("fcos_r50_fpn", "retinanet_r50_fpn")
+            .replace("FCOS", "RetinaNet")
+        )
+        assert _cell_text(cell) == expected, role
+
+    settings = build_default_settings(NOTEBOOK_SPECS["retinanet"])
+    assert settings["output_dir"] == "/kaggle/working/outputs/exp05_retinanet_r50_fpn"
+    assert settings["run_name"] == "retinanet_r50_fpn_kaggle"
+    assert {k: v for k, v in settings.items() if k not in {"output_dir", "run_name"}} == {
+        k: v for k, v in SETTINGS.items() if k not in {"output_dir", "run_name"}
+    }
+
+
+@pytest.mark.parametrize("model", ["fcos", "retinanet"])
+def test_isolated_execution_without_checkout_trains_evaluates_and_infers(
+    tmp_path: Path, model: str
+) -> None:
     """Execute the standalone notebook in an isolated process with NO repo checkout."""
     script = f"""
 import json
@@ -147,7 +191,7 @@ if "IPython" not in sys.modules:
         sys.modules["IPython.core.magic"] = magic_mod
         sys.modules["IPython.display"] = display_mod
 
-nb = json.loads(Path({str(NOTEBOOK_PATH)!r}).read_text(encoding="utf-8"))
+nb = json.loads(Path({str(NOTEBOOK_PATHS[model])!r}).read_text(encoding="utf-8"))
 ns = {{}}
 
 
@@ -169,7 +213,7 @@ def run_role_cells(roles):
 run_role_cells(("module_setup", "source", "configs", "loader", "settings"))
 
 import src.config.experiment as exp_mod
-import src.detectors.fcos as fcos_mod
+import src.detectors.{model} as fcos_mod
 
 assert getattr(exp_mod, "__embedded_vd__", False) is True
 assert exp_mod.__file__.startswith("/__vd_embedded__/")
@@ -238,7 +282,7 @@ ns["BASE_CONFIG_PATH"] = mini_base_cfg
 # Configure fast 2-iteration CPU run exercising in-training eval + final best/last/test eval + infer.
 ns["SETTINGS"].update({{
     "data_root": str(ds_root),
-    "output_dir": str(work / "outputs" / "fcos_isolated"),
+    "output_dir": str(work / "outputs" / "{model}_isolated"),
     "device": "cpu",
     "amp_enabled": False,
     "pretrained_backbone": False,

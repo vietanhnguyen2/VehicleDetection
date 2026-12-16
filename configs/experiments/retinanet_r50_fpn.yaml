@@ -1,0 +1,112 @@
+# Additional baseline: From-scratch RetinaNet with ResNet50-FPN.
+# To smoke-test without UA-DETRAC data:
+#   uv run python -m src.cli.train --config configs/experiments/retinanet_r50_fpn.yaml \
+#     --override data.dataset=dummy --override model.pretrained=false --override model.pretrained_backbone=false \
+#     --override training.max_iterations=4 --override training.validation_interval=4
+experiment_id: exp05_retinanet_r50_fpn
+run_name: retinanet_r50_fpn_baseline
+seed: 42
+device: auto
+output_dir: outputs/exp05_retinanet_r50_fpn
+tags:
+  - baseline
+  - one-stage
+  - anchor-based
+  - retinanet
+
+model:
+  architecture: retinanet
+  variant: resnet50_fpn
+  num_classes: 4
+  class_names: [car, bus, van, others]
+  pretrained: false
+  pretrained_backbone: false
+  trainable_backbone_layers: null
+  input_size: [540, 960]
+  min_size: 540
+  max_size: 960
+  score_thresh: 0.05
+  nms_thresh: 0.5
+  detections_per_img: 100
+  extra:
+    # Anchors (paper defaults): 3 octave scales x 3 aspect ratios = 9 per location on P3-P7.
+    anchor_base_sizes: [32, 64, 128, 256, 512]
+    anchor_scales_per_octave: 3
+    anchor_aspect_ratios: [0.5, 1.0, 2.0]
+    box_coder_weights: [1.0, 1.0, 1.0, 1.0]
+    # Matching: IoU >= 0.5 foreground, < 0.4 background, in between ignored.
+    fg_iou_thresh: 0.5
+    bg_iou_thresh: 0.4
+    allow_low_quality_matches: true
+    prior_probability: 0.01
+    focal_alpha: 0.25
+    focal_gamma: 2.0
+    box_loss: smooth_l1  # smooth_l1 | l1 | giou
+    smooth_l1_beta: 0.1111
+    topk_candidates: 1000
+    min_box_size: 0.0
+
+data:
+  dataset: ua_detrac
+  root: data/raw/UA-DETRAC
+  split_config: configs/ua_detrac_split.json
+  train_stride: 10
+  val_stride: 10
+  test_stride: 1
+  mask_ignored_on_train: true
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 15000
+  amp_enabled: true
+  validation_interval: 1500
+  optimizer:
+    name: sgd
+    lr: 0.005
+    momentum: 0.9
+    weight_decay: 0.0001
+    grad_clip_norm: 10.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.6
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 1500
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    plot_file: training_curves.png
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: true
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [540, 960]
+  include_postprocess: true

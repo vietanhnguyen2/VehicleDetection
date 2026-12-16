@@ -1,4 +1,4 @@
-"""Feature pyramid reused from the standalone FCOS implementation."""
+"""Feature pyramid shared by the local FCOS and RetinaNet detectors."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class FPN(nn.Module):
         p4 = self.output_convs["p4"](m4)
         p5 = self.output_convs["p5"](m5)
 
-        # P6 comes directly from C5, as in the original implementation.
+        # P6 comes directly from C5, as in the FCOS and RetinaNet papers.
         p6 = self.p6(c5)
         p7 = self.p7(F.relu(p6))
         return {"p3": p3, "p4": p4, "p5": p5, "p6": p6, "p7": p7}

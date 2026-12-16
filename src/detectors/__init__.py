@@ -4,6 +4,7 @@ Importing this package registers all built-in architectures:
   - `dummy`       : tiny pure-PyTorch detector for zero-download smoke tests
   - `faster_rcnn` : Torchvision Faster R-CNN (R50-FPN / R50-FPN-v2 / MobileNetV3-FPN)
   - `fcos`        : local from-scratch FCOS (R50-FPN)
+  - `retinanet`   : local from-scratch RetinaNet (R50-FPN)
   - `detr`        : HuggingFace DETR / Deformable DETR / RT-DETR
   - `yolo`        : Ultralytics YOLOv8 / YOLO11
 
@@ -17,6 +18,8 @@ from src.detectors.dummy import DummyDetectorAdapter
 from src.detectors.faster_rcnn import FasterRCNNAdapter
 from src.detectors.fcos import FCOSDetector
 from src.detectors.registry import MODEL_REGISTRY, ModelRegistry, build_detector, register_detector
+from src.detectors.resnet_fpn import ResNetFPNDetector
+from src.detectors.retinanet import RetinaNetDetector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.yolo import YOLOAdapter
 from src.detectors.yolo26m import YOLO26mAdapter as YOLO26mAdapter
@@ -29,6 +32,8 @@ __all__ = [
     "FasterRCNNAdapter",
     "MODEL_REGISTRY",
     "ModelRegistry",
+    "ResNetFPNDetector",
+    "RetinaNetDetector",
     "TorchvisionDetectionAdapter",
     "YOLOAdapter",
     "build_detector",

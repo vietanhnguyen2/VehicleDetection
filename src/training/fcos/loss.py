@@ -4,18 +4,9 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from src.ops.losses import sigmoid_focal_loss
+
 LEVEL_NAMES = ("p3", "p4", "p5", "p6", "p7")
-
-
-def sigmoid_focal_loss(logits, targets, alpha=0.25, gamma=2.0):
-    """Return focal loss for each binary class prediction."""
-    logits = logits.float()
-    targets = targets.to(dtype=logits.dtype)
-    bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")
-    probability = logits.sigmoid()
-    p_t = targets * probability + (1 - targets) * (1 - probability)
-    alpha_t = targets * alpha + (1 - targets) * (1 - alpha)
-    return alpha_t * (1 - p_t).pow(gamma) * bce
 
 
 def classification_loss(logits, labels, alpha=0.25, gamma=2.0):
