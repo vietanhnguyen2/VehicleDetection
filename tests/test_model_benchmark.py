@@ -103,3 +103,39 @@ def test_compare_cli_end_to_end_on_mini_soict(tmp_path: Path) -> None:
 
     # Resuming reuses the finished run instead of re-running it.
     assert compare_main([*argv, "--skip-existing"]) == 0
+
+
+def test_evaluate_with_timing_respects_evaluator_score_thresh(monkeypatch, sample_batch) -> None:
+    from src.config import ModelConfig
+    from src.evaluation.metrics import DetectionEvaluator
+    from src.evaluation.model_benchmark import evaluate_with_timing
+
+    model = build_detector(
+        ModelConfig(
+            architecture="yolo26m",
+            variant="m",
+            pretrained=False,
+            pretrained_backbone=False,
+            score_thresh=0.25,
+        )
+    ).eval()
+    evaluator = DetectionEvaluator(
+        class_names=model.class_names, backend="simple", score_thresh=0.001
+    )
+
+    seen_thresholds: list[float | None] = []
+    original_predict = model.predict
+
+    def spy_predict(images, *, score_thresh=None):
+        seen_thresholds.append(score_thresh)
+        return original_predict(images, score_thresh=score_thresh)
+
+    monkeypatch.setattr(model, "predict", spy_predict)
+    images, targets = sample_batch
+    loader = [([images[0]], [targets[0]])]
+    metrics, latencies = evaluate_with_timing(
+        model, loader, evaluator, device=torch.device("cpu"), warmup_iters=2
+    )
+    assert len(latencies) == 1
+    assert seen_thresholds == [0.001, 0.001, 0.001]
+    assert metrics["score_thresh"] == pytest.approx(0.001)
