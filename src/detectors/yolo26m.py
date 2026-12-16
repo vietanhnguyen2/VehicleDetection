@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from src.data.contracts import DetectionPrediction
+from src.data.contracts import DetectionPrediction, validate_images, validate_targets
 from src.detectors.base import BaseDetectorAdapter, TrainStepOutput
 from src.detectors.registry import register_detector
 from src.models.yolo26m.geometry import decode_boxes, make_points
@@ -13,6 +13,11 @@ from src.training.yolo26m.loss import yolo26m_loss
 class YOLO26mAdapter(BaseDetectorAdapter):
     def __init__(self, model_config):
         super().__init__(model_config)
+        if model_config.pretrained:
+            raise ValueError(
+                "Local YOLO26m has no pretrained detector weights; set model.pretrained=false. "
+                "Use model.pretrained_backbone for optional COCO backbone weights."
+            )
         backbone_weights = None
         if model_config.pretrained_backbone:
             backbone_weights = model_config.weights or "weights/yolo26m.pt"
@@ -36,10 +41,14 @@ class YOLO26mAdapter(BaseDetectorAdapter):
         ])
 
     def compute_loss(self, images, targets):
-        batch = self._prepare_images(images)
+        image_list = validate_images(images)
+        target_list = validate_targets(targets, num_classes=self.num_classes)
+        if len(image_list) != len(target_list):
+            raise ValueError("images and targets must have the same batch size")
+        batch = self._prepare_images(image_list)
         model_targets = [
             {'boxes': t['boxes'].to(batch.device), 'labels': t['labels'].to(batch.device)}
-            for t in targets
+            for t in target_list
         ]
         total, parts = yolo26m_loss(
             self.model(batch), model_targets, batch.shape[-2:],
@@ -61,14 +70,15 @@ class YOLO26mAdapter(BaseDetectorAdapter):
     def predict(self, images, *, score_thresh=None):
         if not images:
             return []
+        image_list = validate_images(images)
         if score_thresh is None:
-            score_thresh = getattr(self.model_config, 'score_thresh', 0.05)
-        max_detections = getattr(self.model_config, 'max_detections', 100)
-        sizes = [image.shape[-2:] for image in images]
+            score_thresh = self.model_config.score_thresh
+        max_detections = self.model_config.detections_per_img
+        sizes = [image.shape[-2:] for image in image_list]
         was_training = self.model.training
         try:
             self.model.eval()
-            batch = self._prepare_images(images)
+            batch = self._prepare_images(image_list)
             features = self.model.neck(*self.model.backbone(batch))
             branch = self.model.head.one_to_one(features)
             points, strides = make_points(features)
