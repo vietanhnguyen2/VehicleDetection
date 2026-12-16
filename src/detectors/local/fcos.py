@@ -16,6 +16,16 @@ from src.models.fcos.fcos import FCOS
 from src.training.fcos.loss import FCOSLoss
 from src.training.fcos.target_assignment import TargetAssigner
 
+P2_LEVEL_NAMES = ("p2", "p3", "p4", "p5", "p6")
+P2_STRIDES = (4, 8, 16, 32, 64)
+P2_REGRESSION_RANGES = (
+    (0, 32),
+    (32, 64),
+    (64, 128),
+    (128, 256),
+    (256, float("inf")),
+)
+
 
 @register_detector("fcos")
 class FCOSDetector(ResNetFPNDetector):
@@ -27,18 +37,31 @@ class FCOSDetector(ResNetFPNDetector):
         """Build the local network, target assigner and losses from config."""
         super().__init__(model_config)
         extra = model_config.extra
+        self.use_p2 = bool(extra.get("use_p2", False))
+        self.level_names = P2_LEVEL_NAMES if self.use_p2 else ("p3", "p4", "p5", "p6", "p7")
+        self.strides = P2_STRIDES if self.use_p2 else (8, 16, 32, 64, 128)
+        regression_ranges = (
+            P2_REGRESSION_RANGES
+            if self.use_p2
+            else ((0, 64), (64, 128), (128, 256), (256, 512), (512, float("inf")))
+        )
         self.network = FCOS(
             num_classes=self.num_classes,
             pretrained_backbone=model_config.pretrained_backbone,
             prior_probability=float(extra.get("prior_probability", 0.01)),
+            use_p2=self.use_p2,
         )
         self.assigner = TargetAssigner(
             num_classes=self.num_classes,
             center_sampling_radius=float(extra.get("center_sampling_radius", 0.0)),
+            level_names=self.level_names,
+            strides=self.strides,
+            regression_ranges=regression_ranges,
         )
         self.criterion = FCOSLoss(
             alpha=float(extra.get("focal_alpha", 0.25)),
             gamma=float(extra.get("focal_gamma", 2.0)),
+            level_names=self.level_names,
         )
         self._configure_backbone()
 
@@ -69,6 +92,8 @@ class FCOSDetector(ResNetFPNDetector):
             pre_nms_topk=int(config.extra.get("topk_candidates", 1000)),
             max_detections=config.detections_per_img,
             min_box_size=float(config.extra.get("min_box_size", 0.0)),
+            level_names=self.level_names,
+            strides=self.strides,
         )
 
         def run():

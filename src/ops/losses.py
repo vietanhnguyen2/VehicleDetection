@@ -36,3 +36,24 @@ def giou_loss_xyxy(prediction, target, eps=1e-7):
     enclosing_area = enclosing_size[:, 0] * enclosing_size[:, 1]
     giou = iou - (enclosing_area - union) / enclosing_area.clamp_min(eps)
     return 1 - giou
+
+
+def nwd_loss_xyxy(prediction, target, constant=12.8, eps=1e-7):
+    """Return per-box Normalized Wasserstein Distance loss (1 - NWD) for [N, 4] XYXY boxes.
+
+    Models each box (cx, cy, w, h) as a 2D Gaussian and computes
+    NWD = exp(-sqrt(W2^2) / constant), staying smooth and informative for tiny objects
+    even when IoU collapses or boxes do not overlap (Wang et al., 2021).
+    """
+    if isinstance(constant, bool) or constant <= 0:
+        raise ValueError("constant must be a positive number")
+    prediction, target = prediction.float(), target.float()
+    pred_center = (prediction[:, :2] + prediction[:, 2:]) * 0.5
+    target_center = (target[:, :2] + target[:, 2:]) * 0.5
+    pred_size = (prediction[:, 2:] - prediction[:, :2]).clamp_min(0)
+    target_size = (target[:, 2:] - target[:, :2]).clamp_min(0)
+
+    center_sq = (pred_center - target_center).pow(2).sum(dim=-1)
+    size_sq = (pred_size - target_size).pow(2).sum(dim=-1) * 0.25
+    wasserstein = torch.sqrt(center_sq + size_sq + eps)
+    return 1.0 - torch.exp(-wasserstein / float(constant))

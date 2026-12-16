@@ -28,6 +28,8 @@ class DataConfig:
     blur_kernel_size: int = 3
     blur_sigma: tuple[float, float] = (0.1, 2.0)
     grayscale_prob: float = 0.0
+    scale_jitter_prob: float = 0.0
+    scale_jitter_range: tuple[float, float] = (0.8, 1.25)
     # Synthetic dataset defaults for smoke tests before connecting real data.
     num_train_samples: int = 32
     num_val_samples: int = 8
@@ -44,7 +46,7 @@ class DataConfig:
 
         for name in (
             "horizontal_flip_prob", "color_jitter_prob", "blur_prob", "grayscale_prob",
-            "brightness", "contrast", "saturation",
+            "scale_jitter_prob", "brightness", "contrast", "saturation",
         ):
             value = getattr(self, name)
             if (
@@ -54,9 +56,32 @@ class DataConfig:
                 or value < 0
             ):
                 raise ValueError(f"data.{name} must be a finite non-negative number")
-        for name in ("horizontal_flip_prob", "color_jitter_prob", "blur_prob", "grayscale_prob"):
+        for name in (
+            "horizontal_flip_prob",
+            "color_jitter_prob",
+            "blur_prob",
+            "grayscale_prob",
+            "scale_jitter_prob",
+        ):
             if getattr(self, name) > 1:
                 raise ValueError(f"data.{name} must be between 0 and 1")
+
+        if (
+            len(self.scale_jitter_range) != 2
+            or any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value <= 0
+                for value in self.scale_jitter_range
+            )
+            or self.scale_jitter_range[0] > self.scale_jitter_range[1]
+        ):
+            raise ValueError("data.scale_jitter_range must contain two positive finite values in order")
+        self.scale_jitter_range = (
+            float(self.scale_jitter_range[0]),
+            float(self.scale_jitter_range[1]),
+        )
 
         if (
             isinstance(self.blur_kernel_size, bool)

@@ -68,12 +68,12 @@ def centerness_loss(logits, targets, positive_mask):
     return loss / positive_mask.sum().clamp_min(1)
 
 
-def flatten_predictions(predictions):
-    """Flatten P3-P7 in row order for matching assigned targets."""
+def flatten_predictions(predictions, level_names=LEVEL_NAMES):
+    """Flatten pyramid levels in row order for matching assigned targets."""
     classification, regression, centerness = predictions
-    batch_size, num_classes = classification["p3"].shape[:2]
+    batch_size, num_classes = classification[level_names[0]].shape[:2]
     flat_classification, flat_regression, flat_centerness = [], [], []
-    for name in LEVEL_NAMES:
+    for name in level_names:
         cls, box, ctr = classification[name], regression[name], centerness[name]
         if cls.ndim != 4 or cls.shape[:2] != (batch_size, num_classes):
             raise ValueError("classification levels must have shape [B, C, H, W]")
@@ -101,17 +101,20 @@ def flatten_predictions(predictions):
 class FCOSLoss(nn.Module):
     """Compute classification, box and centerness losses for one local batch."""
 
-    def __init__(self, alpha=0.25, gamma=2.0):
+    def __init__(self, alpha=0.25, gamma=2.0, *, level_names=LEVEL_NAMES):
         """Set focal loss weights for foreground and hard examples."""
         super().__init__()
         if not 0 <= alpha <= 1 or gamma < 0:
             raise ValueError("alpha must be in [0, 1] and gamma must be nonnegative")
         self.alpha = alpha
         self.gamma = gamma
+        self.level_names = tuple(level_names)
 
     def forward(self, predictions, assigned_targets):
         """Match flattened predictions to targets and return three scalar losses."""
-        classification, regression, centerness = flatten_predictions(predictions)
+        classification, regression, centerness = flatten_predictions(
+            predictions, level_names=self.level_names
+        )
         labels = assigned_targets["labels"]
         positive_mask = assigned_targets["positive_mask"]
         target_regression = assigned_targets["regression"]
@@ -119,7 +122,8 @@ class FCOSLoss(nn.Module):
 
         # Matching total length alone is insufficient if points moved between levels.
         counts = tuple(
-            predictions[0][name].shape[-2] * predictions[0][name].shape[-1] for name in LEVEL_NAMES
+            predictions[0][name].shape[-2] * predictions[0][name].shape[-1]
+            for name in self.level_names
         )
         if counts != tuple(assigned_targets["num_points_per_level"]):
             raise ValueError("prediction level sizes must match target assignment")

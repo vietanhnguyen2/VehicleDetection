@@ -23,6 +23,8 @@ class YOLO26mAdapter(BaseDetectorAdapter):
             backbone_weights = model_config.weights or "weights/yolo26m.pt"
         self.model = YOLO26m(num_classes=self.num_classes, backbone_weights=backbone_weights)
         self.one_to_many_weight = 0.8
+        self.nwd_weight = float(model_config.extra.get("nwd_weight", 0.0))
+        self.nwd_constant = float(model_config.extra.get("nwd_constant", 12.8))
 
     def set_training_progress(self, completed_steps: int, max_iterations: int) -> None:
         """Linearly shift loss weight from O2M to O2O across successful updates."""
@@ -54,6 +56,8 @@ class YOLO26mAdapter(BaseDetectorAdapter):
             self.model(batch), model_targets, batch.shape[-2:],
             box_gain=7.5, cls_gain=0.5, distance_gain=1.5,
             one_to_many_weight=self.one_to_many_weight,
+            nwd_weight=self.nwd_weight,
+            nwd_constant=self.nwd_constant,
         )
         losses = {f'{branch}/{name}': value
                   for branch, terms in parts.items() for name, value in terms.items()}

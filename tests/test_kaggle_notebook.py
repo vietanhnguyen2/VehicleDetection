@@ -13,14 +13,20 @@ from pathlib import Path
 import pytest
 
 from scripts.build_fcos_kaggle_notebook import CONFIG_ASSETS, SETTINGS, build_notebook
-from scripts.build_kaggle_notebook import NOTEBOOK_SPECS, PREFLIGHT_SOURCE, build_default_settings
+from scripts.build_kaggle_notebook import (
+    ALL_NOTEBOOK_SPECS,
+    IMPROVED_NOTEBOOK_SPECS,
+    NOTEBOOK_SPECS,
+    PREFLIGHT_SOURCE,
+    build_default_settings,
+)
 from scripts.build_kaggle_notebook import build_notebook as build_model_notebook
 from src.config import load_experiment_config
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK_PATH = ROOT / "notebooks" / "train_fcos_kaggle.ipynb"
+NOTEBOOK_PATH = ROOT / "notebooks" / NOTEBOOK_SPECS["fcos"].notebook_name
 NOTEBOOK_PATHS = {
-    model: ROOT / "notebooks" / spec.notebook_name for model, spec in NOTEBOOK_SPECS.items()
+    model: ROOT / "notebooks" / spec.notebook_name for model, spec in ALL_NOTEBOOK_SPECS.items()
 }
 
 
@@ -28,7 +34,7 @@ def _cell_text(cell: dict) -> str:
     return "".join(cell["source"])
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m", "faster_rcnn"])
+@pytest.mark.parametrize("model", list(ALL_NOTEBOOK_SPECS))
 def test_builder_is_deterministic_valid_and_matches_checked_in_notebook(model: str) -> None:
     first = build_model_notebook(ROOT, model=model)
     second = build_model_notebook(ROOT, model=model)
@@ -250,6 +256,41 @@ def test_yolo26m_notebook_is_checked_in_and_embeds_yolo_setup() -> None:
     assert "freeze_backbone_bn" not in settings
 
 
+def test_improved_small_object_notebooks_are_checked_in_and_embed_improved_presets() -> None:
+    expected_checks = {
+        "fcos_p2": ("fcos", "configs/experiments/fcos_r50_fpn_p2_soict.yaml"),
+        "retinanet_small_giou": ("retinanet", "configs/experiments/retinanet_r50_fpn_small_giou_soict.yaml"),
+        "faster_rcnn_small_nwd": ("faster_rcnn", "configs/experiments/faster_rcnn_r50_fpn_small_nwd_soict.yaml"),
+        "yolo26m_small_nwd": ("yolo26m", "configs/experiments/yolo26m_small_nwd_soict.yaml"),
+    }
+    assert set(IMPROVED_NOTEBOOK_SPECS) == set(expected_checks)
+    for key, (arch, soict_cfg) in expected_checks.items():
+        spec = IMPROVED_NOTEBOOK_SPECS[key]
+        assert spec.notebook_name.startswith("improved/")
+        assert spec.soict_config == soict_cfg
+        nb_path = NOTEBOOK_PATHS[key]
+        assert nb_path.is_file()
+        nb = build_model_notebook(ROOT, model=key)
+        assert json.loads(nb_path.read_text(encoding="utf-8")) == nb
+        assert set(nb["metadata"]["vd_config_sha256"]) == set(spec.config_assets)
+        settings = build_default_settings(spec)
+        assert settings["dataset"] == "soict"
+        assert settings["soict_data_root"] == (
+            "/kaggle/input/datasets/phamduccuong05/soict-camera-split/SOICT_HACKATHON_DATA_ver2"
+        )
+        assert settings["max_iterations"] == 15000
+        assert settings["validation_interval"] == 1500
+        assert settings["checkpoint_interval"] == 1500
+        assert settings["warmup_iters"] == 500
+        assert settings["early_stopping_patience"] == 5
+        assert settings["output_dir"].endswith("_soict_v2")
+        preflight = next(_cell_text(c) for c in nb["cells"] if c["metadata"].get("vd_role") == "preflight")
+        assert f'MODEL_ARCH = "{arch}"' in preflight
+        if key in {"faster_rcnn_small_nwd", "yolo26m_small_nwd"}:
+            assert settings["scale_jitter_prob"] == pytest.approx(0.5)
+            assert settings["scale_jitter_range"] == [0.8, 1.25]
+
+
 def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -336,14 +377,16 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     assert yolo_ua_cfg.training.early_stopping.patience == 5
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m", "faster_rcnn"])
+@pytest.mark.parametrize("model", list(ALL_NOTEBOOK_SPECS))
 def test_isolated_execution_without_checkout_trains_evaluates_and_infers(
     tmp_path: Path, model: str
 ) -> None:
     """Execute the standalone notebook in an isolated process with NO repo checkout."""
-    ua_detrac_cfg_key = NOTEBOOK_SPECS[model].ua_detrac_config
+    spec = ALL_NOTEBOOK_SPECS[model]
+    arch = spec.model
+    ua_detrac_cfg_key = spec.ua_detrac_config
     # Offline CPU test avoids optional ultralytics (MuSGD) for YOLO26m while keeping each other model's optimizer.
-    optimizer_override = '"optimizer": "sgd",' if model == "yolo26m" else ""
+    optimizer_override = '"optimizer": "sgd",' if arch == "yolo26m" else ""
     script = f"""
 import json
 import sys
@@ -397,7 +440,7 @@ def run_role_cells(roles):
 run_role_cells(("module_setup", "source", "configs", "loader", "settings"))
 
 import src.config.experiment as exp_mod
-import src.detectors.local.{model} as det_mod
+import src.detectors.local.{arch} as det_mod
 
 assert getattr(exp_mod, "__embedded_vd__", False) is True
 assert exp_mod.__file__.startswith("/__vd_embedded__/")
@@ -466,6 +509,7 @@ ns["BASE_CONFIG_PATH"] = mini_base_cfg
 
 # Configure fast 2-iteration CPU run exercising in-training eval + final best/last/test eval + infer.
 ns["SETTINGS"].update({{
+    "dataset": "ua_detrac",
     "data_root": str(ds_root),
     "output_dir": str(work / "outputs" / "{model}_isolated"),
     "device": "cpu",
@@ -486,9 +530,11 @@ ns["SETTINGS"].update({{
     "eval_batch_size": 1,
     "num_workers": 0,
     "run_test_eval": True,
+    "benchmark_warmup_iters": 1,
+    "benchmark_measure_images": 2,
 }})
 
-run_role_cells(("preflight", "train", "curves", "eval", "infer", "artifacts"))
+run_role_cells(("preflight", "train", "curves", "eval", "benchmark", "infer", "artifacts"))
 
 out_dir = ns["OUTPUT_DIR"]
 for expected in (
@@ -508,8 +554,13 @@ for expected in (
     "eval_val_last.report.txt",
     "eval_test_best.json",
     "eval_test_best.report.txt",
+    "efficiency_benchmark.json",
 ):
     assert (out_dir / expected).is_file(), f"Missing artifact: {{expected}}"
+
+eff = json.loads((out_dir / "efficiency_benchmark.json").read_text(encoding="utf-8"))
+assert eff["total_params"] > 0 and eff["weights_size_mb"] > 0
+assert eff["latency_mean_ms"] > 0 and eff["fps_mean"] > 0
 
 assert len(list((out_dir / "val_samples").glob("*.png"))) == 2
 print("ISOLATED_NOTEBOOK_OK")

@@ -15,6 +15,7 @@ from src.data.transform import (
     GaussianBlur,
     RandomGrayscale,
     RandomHorizontalFlip,
+    RandomScaleCrop,
 )
 
 
@@ -29,6 +30,13 @@ def build_soict_loaders(config: ExperimentConfig) -> tuple[DataLoader, DataLoade
     if config.data.augment_enabled:
         if config.data.horizontal_flip_prob > 0:
             transforms.append(RandomHorizontalFlip(p=config.data.horizontal_flip_prob))
+        if config.data.scale_jitter_prob > 0:
+            transforms.append(
+                RandomScaleCrop(
+                    scale_range=config.data.scale_jitter_range,
+                    p=config.data.scale_jitter_prob,
+                )
+            )
         if config.data.color_jitter_prob > 0 and any(
             (config.data.brightness, config.data.contrast, config.data.saturation)
         ):

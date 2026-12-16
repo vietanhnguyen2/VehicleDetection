@@ -73,7 +73,15 @@ class FasterRCNNDetector(ResNetFPNDetector):
         self.proposal_generator = ProposalGenerator(rpn_coder)
         self.rpn_loss = RPNLoss(rpn_coder)
         self.roi_sampler = RoISampler(self.roi_coder)
-        self.roi_loss = RoIBoxLoss()
+        roi_box_loss = str(model_config.extra.get("roi_box_loss", "smooth_l1"))
+        default_box_weight = 2.0 if roi_box_loss != "smooth_l1" else 1.0
+        self.roi_loss = RoIBoxLoss(
+            box_loss=roi_box_loss,
+            box_coder=self.roi_coder,
+            nwd_weight=float(model_config.extra.get("nwd_weight", 0.5)),
+            nwd_constant=float(model_config.extra.get("nwd_constant", 12.8)),
+            box_loss_weight=float(model_config.extra.get("roi_box_loss_weight", default_box_weight)),
+        )
         self._configure_backbone()
 
     def _rpn_levels(self, features, image_sizes):
@@ -110,7 +118,9 @@ class FasterRCNNDetector(ResNetFPNDetector):
         rpn_losses = self.rpn_loss(levels, [target["boxes"] for target in targets])
         samples, labels, box_targets = self.roi_sampler(proposals, targets)
         class_logits, box_deltas = self.network.roi_head(features[:4], samples)
-        roi_losses = self.roi_loss(class_logits, box_deltas, labels, box_targets)
+        roi_losses = self.roi_loss(
+            class_logits, box_deltas, labels, box_targets, proposals=torch.cat(samples),
+        )
         losses = {**rpn_losses, **roi_losses}
         return TrainStepOutput(total_loss=sum(losses.values()), losses=losses)
 

@@ -17,6 +17,7 @@ from src.data.transform import (
     GaussianBlur,
     RandomGrayscale,
     RandomHorizontalFlip,
+    RandomScaleCrop,
 )
 from src.data.ua_detrac.dataset import UADetracDataset
 from src.data.ua_detrac.utils import dataset_subdir
@@ -60,6 +61,13 @@ def build_ua_detrac_loaders(config: ExperimentConfig) -> tuple[DataLoader, DataL
     if config.data.augment_enabled:
         if config.data.horizontal_flip_prob > 0:
             transforms.append(RandomHorizontalFlip(p=config.data.horizontal_flip_prob))
+        if config.data.scale_jitter_prob > 0:
+            transforms.append(
+                RandomScaleCrop(
+                    scale_range=config.data.scale_jitter_range,
+                    p=config.data.scale_jitter_prob,
+                )
+            )
         if config.data.color_jitter_prob > 0 and any((
             config.data.brightness, config.data.contrast, config.data.saturation,
         )):

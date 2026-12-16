@@ -6,6 +6,8 @@ Usage:
     uv run python scripts/build_kaggle_notebook.py --model detr
     uv run python scripts/build_kaggle_notebook.py --model yolo26m
     uv run python scripts/build_kaggle_notebook.py --model faster_rcnn
+    uv run python scripts/build_kaggle_notebook.py --model original
+    uv run python scripts/build_kaggle_notebook.py --model improved
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
@@ -44,6 +46,8 @@ class NotebookSpec:
     default_infer_score_thresh: float = 0.30
     # Model-specific SETTINGS defaults (e.g. optimizer LR and schedule from the model's YAML).
     settings_overrides: tuple[tuple[str, object], ...] = ()
+    # Optional human-readable description shown in improved small-object notebooks.
+    improvement_summary: str = ""
 
     @property
     def config_assets(self) -> tuple[str, ...]:
@@ -58,7 +62,7 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/fcos_r50_fpn_soict.yaml",
         experiment_id="exp02_fcos_r50_fpn",
         soict_experiment_id="exp02_fcos_r50_fpn_soict",
-        notebook_name="train_fcos_kaggle.ipynb",
+        notebook_name="original/train_fcos_kaggle.ipynb",
     ),
     "retinanet": NotebookSpec(
         model="retinanet",
@@ -67,7 +71,7 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/retinanet_r50_fpn_soict.yaml",
         experiment_id="exp05_retinanet_r50_fpn",
         soict_experiment_id="exp05_retinanet_r50_fpn_soict",
-        notebook_name="train_retinanet_kaggle.ipynb",
+        notebook_name="original/train_retinanet_kaggle.ipynb",
     ),
     "faster_rcnn": NotebookSpec(
         model="faster_rcnn",
@@ -76,7 +80,7 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
         experiment_id="faster_rcnn_r50_fpn_imagenet_ua_detrac",
         soict_experiment_id="faster_rcnn_r50_fpn_imagenet_soict",
-        notebook_name="train_faster_rcnn_kaggle.ipynb",
+        notebook_name="original/train_faster_rcnn_kaggle.ipynb",
         # None resolves schedule and warmup from the active dataset YAML
         # (36k/3k/1k UA-DETRAC, 24k/2k/500 SOICT).
         settings_overrides=(
@@ -93,7 +97,7 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/detr_r50_soict.yaml",
         experiment_id="exp03_detr_r50",
         soict_experiment_id="exp03_detr_r50_soict",
-        notebook_name="train_detr_kaggle.ipynb",
+        notebook_name="original/train_detr_kaggle.ipynb",
         default_optimizer="adamw",
         # AdamW LR and schedule from configs/experiments/detr_r50.yaml.
         settings_overrides=(
@@ -110,7 +114,7 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/yolo26m_soict.yaml",
         experiment_id="yolo26m_ua_detrac_coco_backbone",
         soict_experiment_id="yolo26m_soict_coco_backbone",
-        notebook_name="train_yolo26m_kaggle.ipynb",
+        notebook_name="original/train_yolo26m_kaggle.ipynb",
         requires_ultralytics=True,
         has_backbone_freeze_controls=False,
         default_optimizer="musgd",
@@ -124,6 +128,119 @@ NOTEBOOK_SPECS = {
         ),
     ),
 }
+
+DEFAULT_SOICT_V2_KAGGLE_ROOT = (
+    "/kaggle/input/datasets/phamduccuong05/soict-camera-split/SOICT_HACKATHON_DATA_ver2"
+)
+
+IMPROVED_NOTEBOOK_SPECS = {
+    "fcos_p2": NotebookSpec(
+        model="fcos",
+        display_name="FCOS P2-P6",
+        ua_detrac_config="configs/experiments/fcos_r50_fpn_p2.yaml",
+        soict_config="configs/experiments/fcos_r50_fpn_p2_soict.yaml",
+        experiment_id="exp02_fcos_r50_fpn_p2",
+        soict_experiment_id="exp02_fcos_r50_fpn_p2_soict",
+        notebook_name="improved/train_fcos_p2_kaggle.ipynb",
+        settings_overrides=(
+            ("dataset", "soict"),
+            ("soict_data_root", DEFAULT_SOICT_V2_KAGGLE_ROOT),
+            ("output_dir", "/kaggle/working/outputs/exp02_fcos_p2_soict_v2"),
+            ("run_name", "fcos_p2_soict_v2_kaggle"),
+            ("max_iterations", 15000),
+            ("validation_interval", 1500),
+            ("checkpoint_interval", 1500),
+            ("warmup_iters", 500),
+            ("early_stopping_patience", 5),
+        ),
+        improvement_summary=(
+            "High-resolution P2-P6 FPN (stride 4, replacing P7, keeping 5 levels and center_sampling=1.5) "
+            "for small vehicles (<32 px)."
+        ),
+    ),
+    "retinanet_small_giou": NotebookSpec(
+        model="retinanet",
+        display_name="RetinaNet Small-Anchor + GIoU",
+        ua_detrac_config="configs/experiments/retinanet_r50_fpn_small_giou.yaml",
+        soict_config="configs/experiments/retinanet_r50_fpn_small_giou_soict.yaml",
+        experiment_id="exp05_retinanet_r50_fpn_small_giou",
+        soict_experiment_id="exp05_retinanet_r50_fpn_small_giou_soict",
+        notebook_name="improved/train_retinanet_small_giou_kaggle.ipynb",
+        settings_overrides=(
+            ("dataset", "soict"),
+            ("soict_data_root", DEFAULT_SOICT_V2_KAGGLE_ROOT),
+            ("output_dir", "/kaggle/working/outputs/exp05_retinanet_small_giou_soict_v2"),
+            ("run_name", "retinanet_small_giou_soict_v2_kaggle"),
+            ("max_iterations", 15000),
+            ("validation_interval", 1500),
+            ("checkpoint_interval", 1500),
+            ("warmup_iters", 500),
+            ("early_stopping_patience", 5),
+        ),
+        improvement_summary=(
+            "Smaller anchor octaves [16, 32, 64, 128, 256] + GIoU box loss "
+            "(zero inference latency / VRAM overhead)."
+        ),
+    ),
+    "faster_rcnn_small_nwd": NotebookSpec(
+        model="faster_rcnn",
+        display_name="Faster R-CNN Small-Anchor + GIoU/NWD + Multi-Scale",
+        ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_small_nwd_ua_detrac.yaml",
+        soict_config="configs/experiments/faster_rcnn_r50_fpn_small_nwd_soict.yaml",
+        experiment_id="faster_rcnn_r50_fpn_small_nwd_ua_detrac",
+        soict_experiment_id="faster_rcnn_r50_fpn_small_nwd_soict",
+        notebook_name="improved/train_faster_rcnn_small_nwd_kaggle.ipynb",
+        settings_overrides=(
+            ("dataset", "soict"),
+            ("soict_data_root", DEFAULT_SOICT_V2_KAGGLE_ROOT),
+            ("output_dir", "/kaggle/working/outputs/faster_rcnn_small_nwd_soict_v2"),
+            ("run_name", "faster_rcnn_small_nwd_soict_v2_kaggle"),
+            ("max_iterations", 15000),
+            ("validation_interval", 1500),
+            ("checkpoint_interval", 1500),
+            ("warmup_iters", 500),
+            ("early_stopping_patience", 5),
+            ("scale_jitter_prob", 0.5),
+            ("scale_jitter_range", [0.8, 1.25]),
+        ),
+        improvement_summary=(
+            "Small anchors [24..384] + hybrid GIoU+NWD RoI box loss (0.5/0.5, C=12.8) + "
+            "Multi-Scale RandomScaleCrop [0.8, 1.25] (zero inference latency / VRAM overhead)."
+        ),
+    ),
+    "yolo26m_small_nwd": NotebookSpec(
+        model="yolo26m",
+        display_name="YOLO26m CIoU/NWD + Multi-Scale",
+        ua_detrac_config="configs/experiments/yolo26m_small_nwd.yaml",
+        soict_config="configs/experiments/yolo26m_small_nwd_soict.yaml",
+        experiment_id="yolo26m_small_nwd_ua_detrac",
+        soict_experiment_id="yolo26m_small_nwd_soict",
+        notebook_name="improved/train_yolo26m_small_nwd_kaggle.ipynb",
+        requires_ultralytics=True,
+        has_backbone_freeze_controls=False,
+        default_optimizer="musgd",
+        default_infer_score_thresh=0.25,
+        settings_overrides=(
+            ("dataset", "soict"),
+            ("soict_data_root", DEFAULT_SOICT_V2_KAGGLE_ROOT),
+            ("output_dir", "/kaggle/working/outputs/yolo26m_small_nwd_soict_v2"),
+            ("run_name", "yolo26m_small_nwd_soict_v2_kaggle"),
+            ("max_iterations", 15000),
+            ("validation_interval", 1500),
+            ("checkpoint_interval", 1500),
+            ("warmup_iters", 500),
+            ("early_stopping_patience", 5),
+            ("scale_jitter_prob", 0.5),
+            ("scale_jitter_range", [0.8, 1.25]),
+        ),
+        improvement_summary=(
+            "Hybrid CIoU+NWD box loss (0.5/0.5, C=12.8 on both O2M/O2O branches) + "
+            "Multi-Scale RandomScaleCrop [0.8, 1.25], keeping P3-P5 architecture (zero inference latency overhead)."
+        ),
+    ),
+}
+
+ALL_NOTEBOOK_SPECS = {**NOTEBOOK_SPECS, **IMPROVED_NOTEBOOK_SPECS}
 
 # Epoch estimate quoted in the notebook text: 15,000 iterations ≈ 8.9 epochs
 # at train_stride=10 and train_batch_size=4.
@@ -738,6 +855,11 @@ def build_overrides(
         overrides.append(
             f"model.extra.freeze_backbone_bn={fmt_override(bool(settings['freeze_backbone_bn']))}"
         )
+    if settings.get("scale_jitter_prob") is not None:
+        overrides.append(f"data.scale_jitter_prob={float(settings['scale_jitter_prob'])}")
+    if settings.get("scale_jitter_range") is not None:
+        lo, hi = settings["scale_jitter_range"]
+        overrides.append(f"data.scale_jitter_range=[{float(lo)},{float(hi)}]")
     if backbone_weights is not None:
         overrides.append(f"model.weights={fmt_override(backbone_weights.as_posix())}")
     if split_config is not None:
@@ -801,6 +923,27 @@ try:
     approx_epochs = CONFIG.training.max_iterations / iters_per_epoch
 
     print(f"MODEL         : {CONFIG.model.architecture} ({CONFIG.model.variant}) | optimizer={CONFIG.training.optimizer.name}")
+    active_improvements = []
+    if CONFIG.model.extra.get("use_p2"):
+        active_improvements.append("FPN=P2-P6(stride4)")
+    if CONFIG.model.extra.get("box_loss") not in (None, "smooth_l1"):
+        active_improvements.append(f"box_loss={CONFIG.model.extra['box_loss']}")
+    if CONFIG.model.extra.get("roi_box_loss") not in (None, "smooth_l1"):
+        active_improvements.append(
+            f"roi_box_loss={CONFIG.model.extra['roi_box_loss']}(nwd={CONFIG.model.extra.get('nwd_weight', 0.5)})"
+        )
+    if CONFIG.model.extra.get("anchor_preset") == "small":
+        active_improvements.append("anchor_preset=small[24..384]")
+    if CONFIG.model.extra.get("anchor_base_sizes") == [16, 32, 64, 128, 256]:
+        active_improvements.append("anchors=[16..256]")
+    if float(CONFIG.model.extra.get("nwd_weight", 0.0)) > 0 and CONFIG.model.architecture == "yolo26m":
+        active_improvements.append(f"CIoU+NWD(w={CONFIG.model.extra['nwd_weight']})")
+    if CONFIG.data.scale_jitter_prob > 0:
+        active_improvements.append(
+            f"scale_jitter(p={CONFIG.data.scale_jitter_prob}, range={list(CONFIG.data.scale_jitter_range)})"
+        )
+    if active_improvements:
+        print("IMPROVEMENTS  : " + " | ".join(active_improvements))
     print(f"DATASET       : {DATASET_NAME} @ {DATASET_ROOT}")
     print(f"STRIDES       : train={CONFIG.data.train_stride}, val={CONFIG.data.val_stride}, test={CONFIG.data.test_stride}")
     print(f"CLASSES       : {list(CONFIG.model.class_names)}")
@@ -1071,6 +1214,137 @@ for path in sorted(OUTPUT_DIR.rglob("*")):
         print(f"  {str(rel):<50} {size_mb:>8.2f} MB")
 '''
 
+BENCHMARK_SOURCE = r'''
+import json
+from time import perf_counter
+
+import torch
+
+from src.data import build_dataloaders
+from src.evaluation.model_benchmark import (
+    count_parameters,
+    hardware_info,
+    latency_stats,
+    measure_gflops,
+    release_cuda_memory,
+)
+from src.inference import DetectorPredictor
+
+release_cuda_memory()
+chosen_weights = BEST_WEIGHTS_PATH if BEST_WEIGHTS_PATH.is_file() else LAST_WEIGHTS_PATH
+device = torch.device(CONFIG.resolve_device())
+predictor = DetectorPredictor.from_config(CONFIG, weights_path=chosen_weights, device=device)
+model = predictor.model
+model.eval()
+
+loaders = build_dataloaders(CONFIG)
+bench_split = "test" if loaders.test is not None else "val"
+bench_dataset = loaders.test.dataset if loaders.test is not None else loaders.val.dataset
+smoke = bool(SETTINGS.get("smoke_test", False))
+warmup_iters = int(SETTINGS.get("benchmark_warmup_iters", 3 if smoke else 20))
+max_measure = int(SETTINGS.get("benchmark_measure_images", 4 if smoke else 200))
+num_measure = min(max_measure, len(bench_dataset))
+eval_score_thresh = (
+    CONFIG.evaluation.score_thresh
+    if CONFIG.evaluation.score_thresh is not None
+    else CONFIG.model.score_thresh
+)
+
+# Model size: parameters, checkpoint file size, and forward-pass GFLOPs on 1 real image.
+params_info = count_parameters(model)
+weights_size_mb = round(chosen_weights.stat().st_size / (1024 * 1024), 2)
+first_img, _ = bench_dataset[0]
+input_hw = [int(first_img.shape[-2]), int(first_img.shape[-1])]
+sample_gpu = first_img.to(device)
+gflops = measure_gflops(model, sample_gpu, score_thresh=eval_score_thresh)
+
+prev_cudnn_benchmark = bool(torch.backends.cudnn.benchmark)
+latencies_ms = []
+try:
+    if device.type == "cuda":
+        # Match benchmark_models_kaggle.ipynb (cudnn.benchmark=on, BS=1, FP32).
+        torch.backends.cudnn.benchmark = True
+        torch.cuda.synchronize(device)
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
+
+    with torch.inference_mode():
+        for _ in range(warmup_iters):
+            model.predict([sample_gpu], score_thresh=eval_score_thresh)
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+
+        step = max(1, len(bench_dataset) // max(1, num_measure))
+        indices = [min(i * step, len(bench_dataset) - 1) for i in range(num_measure)]
+        for idx in indices:
+            img_t, _ = bench_dataset[idx]
+            img_dev = img_t.to(device)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            t0 = perf_counter()
+            model.predict([img_dev], score_thresh=eval_score_thresh)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            latencies_ms.append((perf_counter() - t0) * 1000.0)
+
+    peak_vram_alloc_mb = (
+        round(torch.cuda.max_memory_allocated(device) / (1024 * 1024), 1)
+        if device.type == "cuda"
+        else None
+    )
+    peak_vram_res_mb = (
+        round(torch.cuda.max_memory_reserved(device) / (1024 * 1024), 1)
+        if device.type == "cuda"
+        else None
+    )
+    hw_info = hardware_info(device)
+finally:
+    torch.backends.cudnn.benchmark = prev_cudnn_benchmark
+
+speed = latency_stats(latencies_ms)
+eff_report = {
+    "experiment_id": CONFIG.experiment_id,
+    "architecture": CONFIG.model.architecture,
+    "variant": CONFIG.model.variant,
+    "dataset": DATASET_NAME,
+    "split": bench_split,
+    "weights": chosen_weights.name,
+    "batch_size": 1,
+    "precision": "fp32",
+    "score_thresh": eval_score_thresh,
+    "input_hw": input_hw,
+    "total_params": params_info["total_params"],
+    "total_params_m": round(params_info["total_params"] / 1e6, 2),
+    "trainable_params": params_info["trainable_params"],
+    "weights_size_mb": weights_size_mb,
+    "gflops": gflops,
+    "peak_vram_allocated_mb": peak_vram_alloc_mb,
+    "peak_vram_reserved_mb": peak_vram_res_mb,
+    **speed,
+    "hardware": hw_info,
+}
+
+eff_path = OUTPUT_DIR / "efficiency_benchmark.json"
+eff_path.write_text(json.dumps(eff_report, indent=2) + "\n", encoding="utf-8")
+
+print(f"\n=== Efficiency & Model Size Benchmark (split={bench_split}, BS=1, FP32, predict only) ===")
+print(f"  Model          : {CONFIG.model.architecture} ({CONFIG.model.variant}) | input={input_hw[1]}x{input_hw[0]}")
+print(f"  Params         : {eff_report['total_params_m']:.2f} M ({eff_report['total_params']:,} params)")
+print(f"  Weights size   : {weights_size_mb:.2f} MB ({chosen_weights.name})")
+print(f"  GFLOPs / img   : {gflops if gflops is not None else 'N/A'}")
+print(
+    f"  Latency (ms)   : mean={speed['latency_mean_ms']:.2f} ± {speed['latency_std_ms']:.2f} | "
+    f"p50={speed['latency_p50_ms']:.2f} | p95={speed['latency_p95_ms']:.2f} | p99={speed['latency_p99_ms']:.2f}"
+)
+print(f"  Throughput     : {speed['fps_mean']:.2f} FPS (mean) | {speed['fps_p50']:.2f} FPS (p50) [{num_measure} imgs]")
+if peak_vram_alloc_mb is not None:
+    print(f"  Peak VRAM      : {peak_vram_alloc_mb:.1f} MB allocated | {peak_vram_res_mb:.1f} MB reserved")
+print(f"  Saved JSON     : {eff_path}")
+
+del predictor, model, loaders, sample_gpu
+release_cuda_memory()
+'''
+
 
 def collect_sources(project_root: Path) -> dict[str, dict]:
     """Collect all Python packages and modules under src/ deterministically."""
@@ -1178,6 +1452,11 @@ def _intro_markdown(spec: NotebookSpec) -> str:
             f"**Huấn luyện theo iteration (`global_step`):** {schedule_note}, "
             "khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn)."
         )
+    improvement_line = (
+        f"\n    - **Cải thiện vật thể nhỏ áp dụng:** {spec.improvement_summary}"
+        if spec.improvement_summary
+        else ""
+    )
     return f"""
     # VehicleDetection — Standalone Kaggle Notebook: {spec.display_name} From Scratch (UA-DETRAC & SOICT)
 
@@ -1193,7 +1472,7 @@ def _intro_markdown(spec: NotebookSpec) -> str:
     3. Chạy **Run All** (khuyên đặt `SETTINGS["smoke_test"] = True` cho lần thử đầu 10 iterations trước khi train dài).
 
     ### Luồng huấn luyện & đánh giá
-    - {train_note}
+    - {train_note}{improvement_line}
     - **Stride tự động theo dataset:** để `train_stride / val_stride / test_stride = None` thì UA-DETRAC tự dùng `10 / 10 / 10` (đổi `test_stride = 1` cho đánh giá holdout 56,167 ảnh cuối cùng) và SOICT tự dùng **`1 / 1 / 1`** (không bao giờ bị lấy thiếu ảnh).
     - **Eval trong quá trình train:** tự động chạy `DetectionEvaluator` (COCOeval + lọc ignore D6 cho UA-DETRAC + subgroups kích thước/che khuất D4–D5).
     - **Lưu trọng số tự động** trong `<output_dir>/checkpoints/`:
@@ -1261,7 +1540,7 @@ def build_notebook(
     model: str = "fcos",
 ) -> dict:
     """Build one model's standalone Kaggle notebook dict and optionally write it to disk."""
-    spec = NOTEBOOK_SPECS[model]
+    spec = ALL_NOTEBOOK_SPECS[model]
     root = Path(project_root)
     sources = collect_sources(root)
     configs = collect_configs(root, spec)
@@ -1341,6 +1620,16 @@ def build_notebook(
                 markdown=True,
             ),
             _cell(EVAL_SOURCE, "eval"),
+            _cell(
+                """
+                ## Đo tốc độ suy luận (Latency / FPS) & độ nặng mô hình (Params, GFLOPs, Weights MB, Peak VRAM)
+                Đo chuẩn batch size 1, FP32 trên ảnh thật bằng đúng các hàm của `src.evaluation.model_benchmark`
+                (đồng bộ CUDA, loại trừ thời gian đọc ảnh từ đĩa) và lưu vào `efficiency_benchmark.json`.
+                """,
+                "benchmark_intro",
+                markdown=True,
+            ),
+            _cell(BENCHMARK_SOURCE, "benchmark"),
             _cell("## Inference trực quan mẫu ảnh `val` bằng `best_weights.pth`", "infer_intro", markdown=True),
             _cell(INFER_SOURCE, "infer"),
             _cell("## Kiểm kê toàn bộ artifacts trong `/kaggle/working`", "artifacts_intro", markdown=True),
@@ -1376,22 +1665,29 @@ def main(argv: list[str] | None = None, default_model: str = "all") -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--model",
-        choices=(*NOTEBOOK_SPECS, "all"),
+        choices=(*ALL_NOTEBOOK_SPECS, "original", "improved", "all"),
         default=default_model,
-        help="Detector notebook to build (default: %(default)s).",
+        help="Detector notebook group or spec to build (default: %(default)s).",
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="Output path for a single model (default: notebooks/train_<model>_kaggle.ipynb).",
+        help="Output path for a single model.",
     )
     args = parser.parse_args(argv)
-    models = tuple(NOTEBOOK_SPECS) if args.model == "all" else (args.model,)
+    if args.model == "all":
+        models = tuple(ALL_NOTEBOOK_SPECS)
+    elif args.model == "original":
+        models = tuple(NOTEBOOK_SPECS)
+    elif args.model == "improved":
+        models = tuple(IMPROVED_NOTEBOOK_SPECS)
+    else:
+        models = (args.model,)
     if args.output is not None and len(models) != 1:
         parser.error("--output requires a single --model")
     for model in models:
-        output = args.output or root / "notebooks" / NOTEBOOK_SPECS[model].notebook_name
+        output = args.output or root / "notebooks" / ALL_NOTEBOOK_SPECS[model].notebook_name
         notebook = build_notebook(root, output, model=model)
         print(
             f"Wrote {output} ({len(notebook['cells'])} cells, "
