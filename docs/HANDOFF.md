@@ -87,6 +87,12 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 (benchmark đủ 8 run trên code hiện tại, nhánh `feat/benchmark-all-models`)
+- Người dùng yêu cầu build benchmark sau khi Faster R-CNN vào `dev` (PR #22). Chuyển phần benchmark chưa commit trên `feat/model-benchmark` sang nhánh mới từ `dev`: `--devices` (một tiến trình con mỗi GPU, chia run xoay vòng theo dataset), `--run-name`, `--cudnn-benchmark`, notebook `devices="auto"`, bảng 8 run trong `docs/benchmark_usage.md`, test cho run YOLO26m và Faster R-CNN local.
+- Phần `evaluation.score_thresh` trùng với fix đã có trên `dev` (844f117); giữ bản của `dev`.
+- Kiểm chứng trên CPU: cả 8 `best_weights.pth` thật (`result/kaggle_models/`, không commit) nạp strict qua `benchmark_overrides` vào code hiện tại. Với weight thật, Faster R-CNN bản mới (PR #22) cho prediction trùng bản gốc (box lệch ≤ 6e-5 px, label giống hệt).
+- Lượt chạy Kaggle ngày 2026-12-14 (T4 ×2, code trên `feat/model-benchmark`) đã có bảng 8 run ở `result/benchmark_kaggle_2026-12-14/` (không commit). Chưa chạy lại notebook build từ nhánh này trên Kaggle.
+
 ### 2026-12-16 11:50 (+07:00) — Viết lại `README.md` bằng tiếng Anh trên `dev` (sau PR #22 Faster R-CNN)
 - **Việc đã làm & lý do:** Đồng bộ `dev` lên `e338d66` (gồm PR #22 Faster R-CNN tự viết từ đầu), viết lại toàn bộ `README.md` sang tiếng Anh theo đúng thứ tự người dùng duyệt: **Problem Statement → Proposed Solution → Datasets & Evaluation Protocol (UA-DETRAC, SOICT v1 seen-camera & `SOICT_HACKATHON_DATA_ver2` unseen-camera) → Models (đủ cả 5 detector tự viết từ đầu: Faster R-CNN, FCOS, RetinaNet, DETR, YOLO26m + reference adapters) → Results (khung bảng chuẩn đánh dấu `TBD` chờ số liệu thực nghiệm) → How to Run (5 notebook Kaggle độc lập, benchmark notebook, local CLI, Web GUI demo, tests & docs)**.
 - **File đã sửa:** `README.md`, `docs/HANDOFF.md`.

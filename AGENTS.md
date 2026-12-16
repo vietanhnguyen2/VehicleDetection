@@ -167,7 +167,11 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
 - **Benchmark mô hình đã train (2026-12-13):** `src.cli.compare` + notebook `notebooks/benchmark_models_kaggle.ipynb`
   (build bằng `scripts/build_kaggle_benchmark_notebook.py`) đo mAP@0.5/mAP, tham số, GFLOPs, latency mỗi ảnh
   (mean/p50/p95/p99, FPS) và peak VRAM cho mọi run có `resolved_config.json` + `checkpoints/best_weights.pth`,
-  batch size 1, mỗi lần một mô hình. Chưa chạy trên GPU/dataset thật. Xem `docs/benchmark_usage.md`.
+  batch size 1, mỗi lần một mô hình. Xem `docs/benchmark_usage.md`. Lượt Kaggle T4 ×2 ngày 2026-12-14 đã đo đủ 8 run
+  (kết quả ở `result/benchmark_kaggle_2026-12-14/`, không commit).
+  Ngày 2026-12-16 (nhánh `feat/benchmark-all-models`): benchmark chạy song song nhiều GPU (`--devices`, mỗi GPU một
+  model một lúc), `--cudnn-benchmark`, `--run-name`; input đủ 8 run (Faster R-CNN, FCOS, RetinaNet, YOLO26m × UA-DETRAC/SOICT,
+  Kaggle dataset `models`). Cả 8 weight nạp strict vào code hiện tại.
 
 - **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
   one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo
