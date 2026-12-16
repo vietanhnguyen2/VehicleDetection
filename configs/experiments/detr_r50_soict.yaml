@@ -1,0 +1,118 @@
+# Baseline 3 on SOICT Hackathon 2024: original DETR with the local ResNet-50 backbone.
+# Dataset: SOICT_Hackathon_Data (Roboflow COCO export, 1280x720), classes [car, motorbike, tourist bus, truck].
+# Model and training recipe copy configs/experiments/detr_r50.yaml (not tuned for SOICT);
+# the data section follows configs/experiments/retinanet_r50_fpn_soict.yaml.
+experiment_id: exp03_detr_r50_soict
+run_name: detr_resnet50_soict_baseline
+seed: 42
+device: auto
+output_dir: outputs/exp03_detr_resnet50_soict
+tags:
+  - baseline
+  - transformer
+  - detr
+  - soict
+
+model:
+  architecture: detr
+  variant: resnet50
+  num_classes: 4
+  class_names: [car, motorbike, tourist bus, truck]
+  pretrained: false
+  pretrained_backbone: true
+  trainable_backbone_layers: 3
+  input_size: [720, 1280]
+  min_size: 720
+  max_size: 1280
+  score_thresh: 0.05
+  detections_per_img: 100
+  extra:
+    backbone_param_keywords: [backbone]
+    # Paper defaults; all are optional and shown here for reference.
+    num_queries: 100
+    hidden_dim: 256
+    num_heads: 8
+    encoder_layers: 6
+    decoder_layers: 6
+    feedforward_dim: 2048
+    dropout: 0.1
+    aux_loss: true
+    freeze_backbone_bn: true
+    matcher_class_weight: 1.0
+    matcher_l1_weight: 5.0
+    matcher_giou_weight: 2.0
+    no_object_weight: 0.1
+    l1_loss_weight: 5.0
+    giou_loss_weight: 2.0
+
+data:
+  dataset: soict
+  root: SOICT_Hackathon_Data
+  split_config: ""
+  train_stride: 1
+  val_stride: 1
+  test_stride: 1
+  mask_ignored_on_train: false
+  augment_enabled: true
+  horizontal_flip_prob: 0.5
+  color_jitter_prob: 0.8
+  brightness: 0.2
+  contrast: 0.2
+  saturation: 0.2
+  blur_prob: 0.0
+  grayscale_prob: 0.0
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 20000
+  amp_enabled: true
+  validation_interval: 2000
+  optimizer:
+    name: adamw
+    lr: 0.0001
+    backbone_lr: 0.00001
+    weight_decay: 0.0001
+    grad_clip_norm: 0.1
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.7
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 2000
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: false
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [720, 1280]
+  include_postprocess: true

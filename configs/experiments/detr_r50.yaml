@@ -25,6 +25,22 @@ model:
   detections_per_img: 100
   extra:
     backbone_param_keywords: [backbone]
+    # Paper defaults; all are optional and shown here for reference.
+    num_queries: 100
+    hidden_dim: 256
+    num_heads: 8
+    encoder_layers: 6
+    decoder_layers: 6
+    feedforward_dim: 2048
+    dropout: 0.1
+    aux_loss: true
+    freeze_backbone_bn: true
+    matcher_class_weight: 1.0
+    matcher_l1_weight: 5.0
+    matcher_giou_weight: 2.0
+    no_object_weight: 0.1
+    l1_loss_weight: 5.0
+    giou_loss_weight: 2.0
 
 data:
   dataset: ua_detrac
