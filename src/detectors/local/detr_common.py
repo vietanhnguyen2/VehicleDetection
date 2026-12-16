@@ -1,8 +1,4 @@
-"""Variant names and input preparation shared by the local DETR and the Hugging Face adapter.
-
-Kept free of model, training and inference imports so the predictor can read the
-variant names without importing the detectors.
-"""
+"""Input preparation shared by the local DETR and the Hugging Face DETR adapter."""
 
 from __future__ import annotations
 
@@ -15,9 +11,6 @@ from src.config.model import ModelConfig
 from src.data.collate import batch_images_with_mask
 from src.data.contracts import validate_images
 from src.data.transform import Compose, Normalize, Resize
-
-DC5_DETR_VARIANT = "resnet50_dc5"
-LOCAL_DETR_VARIANTS = frozenset({"resnet50", DC5_DETR_VARIANT})
 
 
 def build_detr_preprocess(model_config: ModelConfig) -> Compose:
