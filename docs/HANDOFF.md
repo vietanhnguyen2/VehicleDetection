@@ -87,6 +87,9 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 (stride huấn luyện Faster R-CNN trên Kaggle)
+- Notebook Faster R-CNN mặc định dùng stride 5/10/10 cho UA-DETRAC, khớp cấu hình ImageNet V1 trong YAML, và 1/1/1 cho SOICT. Các giá trị stride đặt trực tiếp trong `SETTINGS` được ưu tiên.
+
 ### 2026-12-16 (benchmark đủ 8 run trên code hiện tại, nhánh `feat/benchmark-all-models`)
 - Người dùng yêu cầu build benchmark sau khi Faster R-CNN vào `dev` (PR #22). Chuyển phần benchmark chưa commit trên `feat/model-benchmark` sang nhánh mới từ `dev`: `--devices` (một tiến trình con mỗi GPU, chia run xoay vòng theo dataset), `--run-name`, `--cudnn-benchmark`, notebook `devices="auto"`, bảng 8 run trong `docs/benchmark_usage.md`, test cho run YOLO26m và Faster R-CNN local.
 - Phần `evaluation.score_thresh` trùng với fix đã có trên `dev` (844f117); giữ bản của `dev`.

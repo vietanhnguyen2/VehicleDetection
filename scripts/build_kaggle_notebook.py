@@ -42,6 +42,7 @@ class NotebookSpec:
     has_backbone_freeze_controls: bool = True
     default_optimizer: str = "sgd"
     default_infer_score_thresh: float = 0.30
+    ua_detrac_train_stride: int = 10
     # Model-specific SETTINGS defaults (e.g. optimizer LR and schedule from the model's YAML).
     settings_overrides: tuple[tuple[str, object], ...] = ()
 
@@ -77,6 +78,7 @@ NOTEBOOK_SPECS = {
         experiment_id="faster_rcnn_r50_fpn_imagenet_ua_detrac",
         soict_experiment_id="faster_rcnn_r50_fpn_imagenet_soict",
         notebook_name="train_faster_rcnn_kaggle.ipynb",
+        ua_detrac_train_stride=5,
         # None resolves schedule and warmup from the active dataset YAML
         # (36k/3k/1k UA-DETRAC, 24k/2k/500 SOICT).
         settings_overrides=(
@@ -418,7 +420,7 @@ def build_default_settings(spec: NotebookSpec) -> dict:
         "checkpoint_interval": 1500,
         "log_interval": 50,
         "timing_iters": 50,
-        # Dataset & DataLoader (None stride = auto per dataset: ua_detrac -> 10/10/10, soict -> 1/1/1)
+        # Dataset & DataLoader (None stride = use the dataset default)
         "train_stride": None,
         "val_stride": None,
         "test_stride": None,
@@ -478,7 +480,7 @@ from src.data import build_dataloaders, resolve_soict_root
 MODEL_ARCH = "__MODEL_KEY__"
 DEFAULT_UA_DETRAC_ROOT = "/kaggle/input/datasets/bratjay/ua-detrac-orig"
 DEFAULT_DATASET_STRIDES = {
-    "ua_detrac": {"train_stride": 10, "val_stride": 10, "test_stride": 10},
+    "ua_detrac": {"train_stride": __UA_DETRAC_TRAIN_STRIDE__, "val_stride": 10, "test_stride": 10},
     "soict": {"train_stride": 1, "val_stride": 1, "test_stride": 1},
 }
 
@@ -1120,13 +1122,14 @@ def collect_configs(project_root: Path, spec: NotebookSpec) -> dict[str, str]:
 
 
 def _specialize(source: str, spec: NotebookSpec) -> str:
-    """Point shared cell templates at the model's config files and display name."""
+    """Apply model-specific defaults, config paths, and names to shared cell templates."""
     return (
         source.replace("__UA_DETRAC_CONFIG__", spec.ua_detrac_config)
         .replace("__SOICT_CONFIG__", spec.soict_config)
         .replace("__SPLIT_CONFIG__", SPLIT_CONFIG_ASSET)
         .replace("__MODEL_NAME__", spec.display_name)
         .replace("__MODEL_KEY__", spec.model)
+        .replace("__UA_DETRAC_TRAIN_STRIDE__", str(spec.ua_detrac_train_stride))
     )
 
 
@@ -1194,7 +1197,7 @@ def _intro_markdown(spec: NotebookSpec) -> str:
 
     ### Luồng huấn luyện & đánh giá
     - {train_note}
-    - **Stride tự động theo dataset:** để `train_stride / val_stride / test_stride = None` thì UA-DETRAC tự dùng `10 / 10 / 10` (đổi `test_stride = 1` cho đánh giá holdout 56,167 ảnh cuối cùng) và SOICT tự dùng **`1 / 1 / 1`** (không bao giờ bị lấy thiếu ảnh).
+    - **Stride tự động theo dataset:** để `train_stride / val_stride / test_stride = None` thì UA-DETRAC tự dùng `{spec.ua_detrac_train_stride} / 10 / 10` (đổi `test_stride = 1` cho đánh giá holdout 56,167 ảnh cuối cùng) và SOICT tự dùng **`1 / 1 / 1`** (không bao giờ bị lấy thiếu ảnh).
     - **Eval trong quá trình train:** tự động chạy `DetectionEvaluator` (COCOeval + lọc ignore D6 cho UA-DETRAC + subgroups kích thước/che khuất D4–D5).
     - **Lưu trọng số tự động** trong `<output_dir>/checkpoints/`:
       - `best_weights.pth` — trọng số tốt nhất theo `val mAP@[0.50:0.95]`
@@ -1244,7 +1247,7 @@ def _settings_intro_markdown(spec: NotebookSpec) -> str:
     - `data_root`: đường dẫn dataset UA-DETRAC trên Kaggle (mặc định `/kaggle/input/datasets/bratjay/ua-detrac-orig`).
     - `soict_data_root`: để `None` sẽ tự tìm dataset SOICT duy nhất trong `/kaggle/input` (báo lỗi nếu gắn từ 2 bộ SOICT trở lên để tránh nhầm v1 và v2); có thể điền thẳng đường dẫn (vd `/kaggle/input/datasets/<user>/soict-hackathon-data-ver2`).
     - `output_dir` / `run_name`: để `None` sẽ tự đặt theo tên dataset đang chọn (vd `/kaggle/working/outputs/{spec.soict_experiment_id}` khi chọn `soict`); ghi chuỗi riêng nếu muốn tách thư mục (vd `..._v2`).
-    - `train_stride` / `val_stride` / `test_stride`: để `None` sẽ tự chọn chuẩn theo dataset (`ua_detrac`: `10 / 10 / 10`, `soict`: **`1 / 1 / 1`**).
+    - `train_stride` / `val_stride` / `test_stride`: để `None` sẽ tự chọn chuẩn theo dataset (`ua_detrac`: `{spec.ua_detrac_train_stride} / 10 / 10`, `soict`: **`1 / 1 / 1`**).
     - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài.
     - `num_workers`: giữ `0` để tương thích với module nhúng trong bộ nhớ và bảo đảm resume RNG chính xác.
     {schedule_note}

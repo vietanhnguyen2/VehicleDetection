@@ -100,8 +100,8 @@ Kết quả là `notebooks/train_faster_rcnn_kaggle.ipynb`, chạy giống noteb
 `checkpoint_interval` và `warmup_iters` là `None`, nên lấy theo YAML của dataset đang chọn
 (UA-DETRAC 36.000/3.000/1.000, SOICT 24.000/2.000/500). LR 0,005.
 
-Stride dùng mặc định chung của notebook: UA-DETRAC 10/10/10, SOICT 1/1/1. Muốn giống YAML
-UA-DETRAC (train stride 5) thì đặt `SETTINGS["train_stride"] = 5`.
+Để `train_stride`, `val_stride` và `test_stride` là `None` để notebook tự chọn
+stride 5/10/10 cho UA-DETRAC và 1/1/1 cho SOICT. Có thể ghi đè từng stride trong `SETTINGS`.
 
 ## Trạng thái kiểm chứng
 
