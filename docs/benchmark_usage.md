@@ -66,6 +66,10 @@ riêng YOLO26m 0.001). Đây chỉ là mốc để kiểm tra kết quả benchm
 
 ## Chạy trên Kaggle
 
+Lưu ý (2026-12-16): từ commit 9ed96bf, FCOS và RetinaNet dùng `torchvision.ops.batched_nms` như Faster R-CNN.
+Latency FCOS/RetinaNet đo trước đó (lượt Kaggle 2026-12-14) dùng NMS cũ chạy trên CPU nên không so sánh được; cần chạy lại.
+
+
 1. Build notebook: `uv run python scripts/build_kaggle_benchmark_notebook.py` → `notebooks/benchmark_models_kaggle.ipynb`.
 2. Upload notebook; **Input**: dataset UA-DETRAC (`bratjay/ua-detrac-orig`), SOICT, và các zip kết quả train
    (dataset `models` = `vd-trained-models-v3.zip`). Ô "Danh sách run" phải in đủ **8** run.
