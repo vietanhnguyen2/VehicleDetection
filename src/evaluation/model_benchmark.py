@@ -229,8 +229,10 @@ def evaluate_with_timing(
     evaluated image is also a timed image. Data loading and the host-to-device copy are
     outside the timed region; preprocessing, forward and postprocessing are inside it.
     """
-    evaluator.reset()
+    # Same rule as evaluate_detector: evaluation.score_thresh (e.g. 0.001 for YOLO26m) when set,
+    # otherwise the detector's own model.score_thresh.
     score_thresh = evaluator.score_thresh
+    evaluator.reset()
     latencies: list[float] = []
     amp_ctx = (
         torch.autocast(device_type=device.type, dtype=torch.float16)
@@ -500,6 +502,7 @@ def format_comparison_markdown(results: Sequence[dict[str, Any]]) -> str:
         blocks.append(
             f"Hardware: {first['hardware'].get('gpu_name') or first['hardware'].get('cpu')} | "
             f"torch {first['hardware']['torch_version']} | batch size 1 | {first['precision']} | "
+            f"cudnn.benchmark={'on' if first['hardware'].get('cudnn_benchmark') else 'off'} | "
             "latency = model.predict (preprocess + forward + postprocess/NMS), image already on device, "
             "data loading excluded. GFLOPs = torch FlopCounterMode (2 FLOPs per multiply-add, NMS not counted)."
         )
