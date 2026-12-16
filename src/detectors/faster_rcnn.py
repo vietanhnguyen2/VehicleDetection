@@ -5,6 +5,8 @@ from __future__ import annotations
 from torch import nn
 
 from src.config.model import ModelConfig
+from src.detectors.base import BaseDetectorAdapter
+from src.detectors.faster_rcnn_local import LOCAL_FASTER_RCNN_VARIANT, LocalFasterRCNNAdapter
 from src.detectors.registry import register_detector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 
@@ -68,7 +70,6 @@ def _build_torchvision_faster_rcnn(model_config: ModelConfig) -> nn.Module:
     return detector
 
 
-@register_detector("faster_rcnn")
 class FasterRCNNAdapter(TorchvisionDetectionAdapter):
     """Two-stage Faster R-CNN detector supporting R50-FPN, R50-FPN-v2 and MobileNetV3-FPN."""
 
@@ -77,3 +78,10 @@ class FasterRCNNAdapter(TorchvisionDetectionAdapter):
             model_config,
             detector if detector is not None else _build_torchvision_faster_rcnn(model_config),
         )
+
+
+@register_detector("faster_rcnn")
+def build_faster_rcnn(model_config: ModelConfig) -> BaseDetectorAdapter:
+    if model_config.variant.lower() == LOCAL_FASTER_RCNN_VARIANT:
+        return LocalFasterRCNNAdapter(model_config)
+    return FasterRCNNAdapter(model_config)

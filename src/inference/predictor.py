@@ -15,6 +15,7 @@ from src.data.contracts import DetectionPrediction
 from src.data.transform import ToTensor
 from src.detectors.base import BaseDetectorAdapter
 from src.detectors.detr import LOCAL_DETR_VARIANTS
+from src.detectors.faster_rcnn_local import LOCAL_FASTER_RCNN_VARIANT
 from src.detectors.registry import build_detector
 from src.training.checkpointing import load_weights
 
@@ -92,8 +93,14 @@ class DetectorPredictor:
         is_local_detr = (
             model_config.architecture == "detr" and model_config.variant.lower() in LOCAL_DETR_VARIANTS
         )
+        is_local_faster_rcnn = (
+            model_config.architecture == "faster_rcnn"
+            and model_config.variant.lower() == LOCAL_FASTER_RCNN_VARIANT
+        )
         if weights_path is not None and (
-            model_config.architecture in {"fcos", "retinanet", "yolo26m"} or is_local_detr
+            model_config.architecture in {"fcos", "retinanet", "yolo26m"}
+            or is_local_detr
+            or is_local_faster_rcnn
         ):
             # Local weights already include the full model; skip external backbone loading.
             model_config = replace(model_config, pretrained=False, pretrained_backbone=False)

@@ -24,8 +24,8 @@ class ResNetFPNDetector(BaseDetectorAdapter):
         """Validate the shared variant/pretraining options and build preprocessing."""
         super().__init__(model_config)
         name = type(self).display_name
-        if model_config.variant.lower() not in {"resnet50_fpn", "default"}:
-            raise ValueError(f"{name} supports the resnet50_fpn variant")
+        if model_config.variant.lower() not in self.supported_variants:
+            raise ValueError(f"{name} supports variants: {', '.join(self.supported_variants)}")
         if model_config.pretrained:
             raise ValueError(
                 f"Local {name} has no pretrained detector weights; set model.pretrained=false. "
@@ -41,6 +41,7 @@ class ResNetFPNDetector(BaseDetectorAdapter):
         self._freeze_backbone_bn = False
 
     display_name = "detector"
+    supported_variants = ("resnet50_fpn", "default")
 
     @property
     def _backbone(self) -> nn.Module:

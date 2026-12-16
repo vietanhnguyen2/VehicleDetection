@@ -15,6 +15,7 @@ from typing import Sequence
 
 from src.config import load_experiment_config
 from src.detectors import build_detector
+from src.detectors.faster_rcnn_local import LOCAL_FASTER_RCNN_VARIANT
 from src.training import build_training, configure_training_logging
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger.info("Logging run to %s", log_path)
 
     model = None
-    if args.resume and config.model.architecture in {"fcos", "retinanet", "yolo26m"}:
+    is_local_faster_rcnn = (
+        config.model.architecture == "faster_rcnn"
+        and config.model.variant.lower() == LOCAL_FASTER_RCNN_VARIANT
+    )
+    if args.resume and (
+        config.model.architecture in {"fcos", "retinanet", "yolo26m"} or is_local_faster_rcnn
+    ):
         # Restore all parameters from the checkpoint without loading external backbone weights.
         model = build_detector(replace(config.model, pretrained_backbone=False))
     trainer = build_training(config, model=model, log=logger)

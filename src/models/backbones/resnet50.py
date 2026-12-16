@@ -55,11 +55,17 @@ class ResNet50(nn.Module):
     """Extract C3/C4/C5 features with optional dilation in the final stage."""
 
     def __init__(
-        self, pretrained: bool = False, progress: bool = True, *, dilate_last_stage: bool = False,
+        self,
+        pretrained: bool = False,
+        progress: bool = True,
+        *,
+        dilate_last_stage: bool = False,
+        return_c2: bool = False,
     ) -> None:
         """Build the backbone and optionally load ImageNet V1 weights."""
         super().__init__()
         self.in_channels = 64
+        self.return_c2 = return_c2
 
         # The stem reduces image height and width by a factor of four.
         self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=2, padding=3, bias=False)
@@ -116,10 +122,13 @@ class ResNet50(nn.Module):
         self.load_state_dict(state_dict, strict=True)
 
     def forward(self, x: Tensor) -> dict[str, Tensor]:
-        """Return C3/C4/C5 with 512/1024/2048 channels."""
+        """Return C3 through C5 and optionally the 256-channel C2 map."""
         x = self.maxpool(self.relu(self.bn1(self.conv1(x))))
-        x = self.layer1(x)
-        c3 = self.layer2(x)
+        c2 = self.layer1(x)
+        c3 = self.layer2(c2)
         c4 = self.layer3(c3)
         c5 = self.layer4(c4)
-        return {"c3": c3, "c4": c4, "c5": c5}
+        features = {"c3": c3, "c4": c4, "c5": c5}
+        if self.return_c2:
+            features["c2"] = c2
+        return features
