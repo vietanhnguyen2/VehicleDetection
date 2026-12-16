@@ -27,21 +27,27 @@ VehicleDetection/
 │       ├── smoke_dummy.yaml
 │       ├── faster_rcnn_r50_fpn.yaml
 │       ├── fcos_r50_fpn.yaml
+│       ├── fcos_r50_fpn_soict.yaml
+│       ├── retinanet_r50_fpn.yaml
+│       ├── retinanet_r50_fpn_soict.yaml
 │       ├── detr_r50.yaml
-│       └── yolo11m.yaml
+│       ├── yolo11m.yaml
+│       └── yolo26m.yaml
 ├── docs/                            # Tài liệu nghiên cứu, EDA, lộ trình, handoff
-├── notebooks/                       # Notebook EDA (lưu không kèm output)
-├── scripts/                         # Script tải, audit và vẽ box UA-DETRAC
+├── notebooks/                       # Notebook EDA và notebook Kaggle (train/benchmark)
+├── scripts/                         # Script tải, audit, vẽ box và build notebook Kaggle
 ├── src/                             # Package chính (import qua `src.*`)
 │   ├── config/                      # Dataclass config có validate + YAML/CLI overrides
-│   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, dataset registry
-│   ├── models/                      # Kiến trúc FCOS và DETR tự viết
-│   ├── detectors/                   # Base, registry và ghép model với train/predict
-│   ├── ops/                         # Point grids, IoU và NMS dùng chung
-│   ├── training/                    # Trainer chung; fcos/ chứa target assignment và loss
-│   ├── evaluation/                  # DetectionEvaluator (COCO/simple, ignore D6, subgroups D4-D5) & benchmarker
-│   ├── inference/                   # Predictor chung; fcos/ chứa decode và postprocess
-│   └── cli/                         # Entrypoints: train, evaluate, benchmark, infer
+│   ├── data/                        # Hợp đồng batch/target, ResumableBatchSampler, registry (`dummy`, `ua_detrac`, `soict`)
+│   ├── models/                      # Kiến trúc mạng: `backbones/` dùng chung, `fcos/`, `retinanet/`, `detr/`, `yolo26m/`
+│   ├── detectors/                   # Base (`BaseDetectorAdapter`, `ResNetFPNDetector`), registry và detector adapters
+│   ├── ops/                         # Point grids, anchors, IoU, NMS và loss dùng chung
+│   ├── training/                    # Trainer chung, MuSGD và target assignment/loss theo model
+│   ├── evaluation/                  # DetectionEvaluator (COCO/simple, ignore D6, subgroups D4-D5), speed benchmarker & model benchmark
+│   ├── inference/                   # Predictor chung và decode/postprocess theo model
+│   ├── traffic/                     # Logic tính chu kỳ đèn giao thông theo số xe TB
+│   ├── gui/                         # Web demo đèn giao thông cục bộ
+│   └── cli/                         # Entrypoints: train, evaluate, benchmark, compare, infer
 └── tests/                           # Bộ unit & end-to-end tests (pytest)
 ```
 
@@ -131,10 +137,16 @@ uv run python -m src.cli.evaluate \
   --config configs/experiments/smoke_dummy.yaml \
   --weights outputs/exp00_smoke_dummy/checkpoints/final_weights.pth
 
-# Benchmark tốc độ (latency mean/p50/p95, FPS), Params và VRAM cho nhiều mô hình cùng lúc
+# Benchmark tốc độ nhanh trên ảnh tổng hợp (latency mean/p50/p95, FPS, Params, VRAM)
 uv run python -m src.cli.benchmark \
   --configs configs/experiments/smoke_dummy.yaml \
   --output outputs/benchmarks/report.json
+
+# Benchmark chuẩn các mô hình đã train trên dữ liệu thật (mAP, Params, GFLOPs, latency từng ảnh, Peak VRAM)
+uv run python -m src.cli.compare \
+  --runs-root outputs \
+  --data-root ua_detrac=data/raw/UA-DETRAC \
+  --output-dir outputs/model_benchmark
 
 # Suy luận trên 1 ảnh hoặc thư mục frame video
 uv run python -m src.cli.infer \

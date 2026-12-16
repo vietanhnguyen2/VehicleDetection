@@ -133,7 +133,9 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   Theo refactor đã duyệt, `models/fcos` chỉ chứa kiến trúc; loss/assignment ở
   `training/fcos`, decode/postprocess ở `inference/fcos`, IoU/NMS/point geometry ở `ops`.
   Base, registry và các adapter còn lại ở `detectors`; factory import từ `src.detectors`.
-  FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
+  FCOS dùng chung `ResNetFPNDetector` với RetinaNet: resize giữ tỉ lệ theo `min_size`/`max_size`
+  (không đổi kích thước khi ảnh khớp preset 540×960 trên UA-DETRAC hoặc 720×1280 trên SOICT) và
+  chuẩn hóa bằng `data/transform.py`, rồi padding theo batch qua `data/collate.py`.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
 - **DETR (2026-12-07):** biến thể `resnet50` trong `configs/experiments/detr_r50.yaml`

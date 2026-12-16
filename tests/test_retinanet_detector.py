@@ -150,3 +150,60 @@ def test_retinanet_rejects_library_detector_pretraining_and_variants():
     config.variant = "resnet101_fpn"
     with pytest.raises(ValueError, match="resnet50_fpn"):
         build_detector(config)
+
+
+def test_retinanet_predictor_and_cli_resume_skip_imagenet_download(smoke_config, monkeypatch):
+    from src.cli import train as cli_train
+    from src.config import save_experiment_config
+    from src.inference import DetectorPredictor
+    from src.models.backbones.resnet50 import ResNet50
+    from src.training.checkpointing import save_weights
+
+    smoke_config.model = model_config(score_thresh=1.0)
+    smoke_config.training.max_iterations = 1
+    smoke_config.training.validation_interval = 0
+    smoke_config.training.checkpoint.interval = 1
+    smoke_config.training.logging.timing_iters = 1
+    smoke_config.training.logging.plot_file = None
+    smoke_config.data.image_size = (64, 96)
+    smoke_config.data.num_train_samples = 2
+    smoke_config.data.num_val_samples = 1
+    smoke_config.loader.train_batch_size = 2
+    smoke_config.loader.eval_batch_size = 1
+    smoke_config.evaluation.backend = "simple"
+
+    trainer = build_training(smoke_config)
+    trainer.train()
+    weights_path = save_weights(trainer.model, Path(smoke_config.output_dir) / "weights.pth")
+    checkpoint_path = Path(smoke_config.output_dir) / "checkpoints/last_checkpoint.pth"
+
+    def refuse_download(*args, **kwargs):
+        raise AssertionError("Loading local weights or resuming must not download ImageNet weights")
+
+    monkeypatch.setattr(ResNet50, "load_pretrained", refuse_download)
+
+    smoke_config.model.pretrained = True
+    smoke_config.model.pretrained_backbone = True
+    predictor = DetectorPredictor.from_config(smoke_config, weights_path=weights_path)
+    assert smoke_config.model.pretrained and smoke_config.model.pretrained_backbone
+    torch.testing.assert_close(
+        predictor.model.state_dict(), trainer.model.state_dict(), rtol=0, atol=0
+    )
+
+    smoke_config.model.pretrained = False
+    cfg_path = save_experiment_config(
+        smoke_config, Path(smoke_config.output_dir) / "resume_config.yaml"
+    )
+    assert (
+        cli_train.main(
+            [
+                "--config",
+                str(cfg_path),
+                "--resume",
+                str(checkpoint_path),
+                "--max-iterations",
+                "2",
+            ]
+        )
+        == 0
+    )

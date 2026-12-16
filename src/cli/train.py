@@ -54,8 +54,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger.info("Logging run to %s", log_path)
 
     model = None
-    if args.resume and config.model.architecture == "yolo26m":
-        # Restore all parameters from the run without requiring the original COCO file.
+    if args.resume and config.model.architecture in {"fcos", "retinanet", "yolo26m"}:
+        # Restore all parameters from the checkpoint without loading external backbone weights.
         model = build_detector(replace(config.model, pretrained_backbone=False))
     trainer = build_training(config, model=model, log=logger)
     if args.resume:

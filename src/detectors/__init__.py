@@ -7,6 +7,7 @@ Importing this package registers all built-in architectures:
   - `retinanet`   : local from-scratch RetinaNet (R50-FPN)
   - `detr`        : local DETR (R50) and Hugging Face DETR-family references
   - `yolo`        : Ultralytics YOLOv8 / YOLO11
+  - `yolo26m`     : local from-scratch YOLO26m (MuSGD / ProgLoss, O2O inference)
 
 To add a new model or ablation variant, implement `BaseDetectorAdapter`, decorate
 with `@register_detector("<name>")`, and import its module here.
@@ -22,7 +23,7 @@ from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.detectors.retinanet import RetinaNetDetector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
 from src.detectors.yolo import YOLOAdapter
-from src.detectors.yolo26m import YOLO26mAdapter as YOLO26mAdapter
+from src.detectors.yolo26m import YOLO26mAdapter
 
 __all__ = [
     "BaseDetectorAdapter",
@@ -36,6 +37,7 @@ __all__ = [
     "ResNetFPNDetector",
     "RetinaNetDetector",
     "TorchvisionDetectionAdapter",
+    "YOLO26mAdapter",
     "YOLOAdapter",
     "build_detector",
     "register_detector",

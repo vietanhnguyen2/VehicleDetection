@@ -92,12 +92,11 @@ class DetectorPredictor:
         is_local_detr = (
             model_config.architecture == "detr" and model_config.variant.lower() in LOCAL_DETR_VARIANTS
         )
-        if weights_path is not None and (model_config.architecture == "fcos" or is_local_detr):
-            # Local weights already include the backbone; skip ImageNet loading.
+        if weights_path is not None and (
+            model_config.architecture in {"fcos", "retinanet", "yolo26m"} or is_local_detr
+        ):
+            # Local weights already include the full model; skip external backbone loading.
             model_config = replace(model_config, pretrained=False, pretrained_backbone=False)
-        if weights_path is not None and model_config.architecture == "yolo26m":
-            # A trained checkpoint already contains the fine-tuned backbone.
-            model_config = replace(model_config, pretrained_backbone=False)
         model = build_detector(model_config)
         if weights_path is not None:
             load_weights(model, weights_path, strict=True)

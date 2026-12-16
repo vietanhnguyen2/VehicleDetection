@@ -160,7 +160,12 @@ def count_parameters(model: torch.nn.Module) -> dict[str, int]:
     }
 
 
-def measure_gflops(model: BaseDetectorAdapter, image: torch.Tensor) -> float | None:
+def measure_gflops(
+    model: BaseDetectorAdapter,
+    image: torch.Tensor,
+    *,
+    score_thresh: float | None = None,
+) -> float | None:
     """Forward-pass GFLOPs for one image via torch's FlopCounterMode (conv/matmul ops).
 
     Ops the counter does not model (NMS, sorting, indexing) are not included. Returns
@@ -174,7 +179,7 @@ def measure_gflops(model: BaseDetectorAdapter, image: torch.Tensor) -> float | N
         with preserve_evaluation_state(model), torch.inference_mode():
             counter = FlopCounterMode(display=False)
             with counter:
-                model.predict([image])
+                model.predict([image], score_thresh=score_thresh)
         return round(counter.get_total_flops() / 1e9, 3)
     except Exception as error:  # noqa: BLE001 - FLOPs are optional, never fail the run
         logger.warning("GFLOPs measurement failed: %s", error)
@@ -225,6 +230,7 @@ def evaluate_with_timing(
     outside the timed region; preprocessing, forward and postprocessing are inside it.
     """
     evaluator.reset()
+    score_thresh = evaluator.score_thresh
     latencies: list[float] = []
     amp_ctx = (
         torch.autocast(device_type=device.type, dtype=torch.float16)
@@ -242,10 +248,10 @@ def evaluate_with_timing(
             image = images[0].to(device, non_blocking=False)
             if num_images == 0:
                 for _ in range(warmup_iters):
-                    model.predict([image])
+                    model.predict([image], score_thresh=score_thresh)
             _sync(device)
             t0 = perf_counter()
-            predictions = model.predict([image])
+            predictions = model.predict([image], score_thresh=score_thresh)
             _sync(device)
             latencies.append((perf_counter() - t0) * 1000.0)
             evaluator.update(predictions, targets)
@@ -261,6 +267,9 @@ def evaluate_with_timing(
     if num_images == 0:
         raise ValueError("Evaluation loader yielded zero images")
     metrics = evaluator.compute()
+    metrics["score_thresh"] = (
+        model.model_config.score_thresh if score_thresh is None else score_thresh
+    )
     metrics["eval_seconds"] = round(perf_counter() - started, 2)
     return metrics, latencies
 
@@ -316,15 +325,26 @@ def benchmark_run(
         model = build_trained_detector(config, run.weights_path).to(device).eval()
         params = count_parameters(model)
 
+        evaluator = build_evaluator(config)
+        effective_score_thresh = (
+            evaluator.score_thresh
+            if evaluator.score_thresh is not None
+            else config.model.score_thresh
+        )
+
         first_image = loader.dataset[0][0].to(device)
-        gflops = measure_gflops(model, first_image) if measure_flops else None
+        gflops = (
+            measure_gflops(model, first_image, score_thresh=evaluator.score_thresh)
+            if measure_flops
+            else None
+        )
         del first_image
         release_cuda_memory()
 
         metrics, latencies = evaluate_with_timing(
             model,
             loader,
-            build_evaluator(config),
+            evaluator,
             device=device,
             warmup_iters=warmup_iters,
             max_images=max_images,
@@ -347,7 +367,7 @@ def benchmark_run(
             "split": split,
             "num_images": metrics["num_images"],
             "image_size_hw": [int(sample_h), int(sample_w)],
-            "score_thresh": config.model.score_thresh,
+            "score_thresh": effective_score_thresh,
             "precision": "fp16-autocast" if use_amp and device.type == "cuda" else "fp32",
             "config_path": str(run.config_path),
             "weights_path": str(run.weights_path),

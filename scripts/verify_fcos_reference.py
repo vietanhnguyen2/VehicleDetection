@@ -74,6 +74,10 @@ def main():
 
     torch.set_num_threads(1)
     torch.manual_seed(4104)
+    if hasattr(old_config, "FREEZE_BACKBONE_STAGES"):
+        old_config.FREEZE_BACKBONE_STAGES = 0
+    if hasattr(old_config, "FREEZE_BACKBONE_BN"):
+        old_config.FREEZE_BACKBONE_BN = False
     detector = FCOSDetector(ModelConfig(
         architecture="fcos", variant="resnet50_fpn", pretrained=False,
         pretrained_backbone=False,
@@ -90,6 +94,8 @@ def main():
     passed("architecture: identical state_dict keys, shapes and values")
 
     # Equivalent inference transforms, including odd and mixed image sizes.
+    if hasattr(old_config, "VAL_RESIZE_SIZE"):
+        old_config.VAL_RESIZE_SIZE = None
     images = [
         Image.fromarray(torch.randint(256, (h, w, 3), dtype=torch.uint8).numpy())
         for h, w in ((65, 97), (88, 64))
@@ -187,8 +193,10 @@ def main():
     passed("postprocess: synthetic overlapping candidates and per-class NMS identical")
 
     # Exercise both real Trainer implementations with identical data and recipe.
-    # Match recipe explicitly; production YAML intentionally uses other defaults.
+    # Match recipe explicitly (including no-resize preprocessing for mixed test sizes);
+    # production YAML intentionally uses other defaults.
     detector.assigner.center_sampling_radius = 0.
+    detector.preprocess = Normalize()
     cfg = ExperimentConfig(device="cpu", output_dir=str(args.output.parent / "trainer"))
     cfg.model = detector.model_config
     cfg.training.amp_enabled = False
@@ -200,6 +208,8 @@ def main():
     old_config.MOMENTUM = cfg.training.optimizer.momentum
     old_config.WEIGHT_DECAY = cfg.training.optimizer.weight_decay
     old_config.LR_SCHEDULER = None
+    if hasattr(old_config, "GRAD_ACCUM_STEPS"):
+        old_config.GRAD_ACCUM_STEPS = 1
     trainer = Trainer(detector, [(raw, targets)], cfg, device="cpu")
     old_trainer = old_trainer_module.Trainer(
         reference, [(old_images, legacy_targets(targets))], device="cpu",
@@ -213,17 +223,20 @@ def main():
         assert_exact(trainer.optimizer.state_dict(), old_trainer.optimizer.state_dict(), f"optimizer/{step}")
     passed("training: two Trainer updates, losses, model/BN and momentum states identical")
 
-    # Verify native UA-DETRAC dimensions after removing the integrated resize.
-    detector.eval()
+    # Verify native UA-DETRAC dimensions under production Resize(540, 960) settings.
+    native_detector = FCOSDetector(ModelConfig(
+        architecture="fcos", variant="resnet50_fpn", pretrained=False,
+        pretrained_backbone=False, min_size=540, max_size=960,
+    )).eval()
     with torch.no_grad():
-        native_batch, native_sizes, original_sizes, _ = detector._prepare_images(
+        native_batch, native_sizes, original_sizes, _ = native_detector._prepare_images(
             [torch.full((3, 540, 960), 0.5)])
         assert native_batch.shape == (1, 3, 544, 960)
         assert native_sizes == original_sizes == [(540, 960)]
-        native_predictions, native_features = detector.network(native_batch)
+        native_predictions, native_features = native_detector.network(native_batch)
         assert all(torch.isfinite(value).all() for branch in native_predictions for value in branch.values())
-        native_assigned = detector.assigner(native_features, [targets[0]], native_sizes)
-        assert all(torch.isfinite(loss) for loss in detector.criterion(native_predictions, native_assigned).values())
+        native_assigned = native_detector.assigner(native_features, [targets[0]], native_sizes)
+        assert all(torch.isfinite(loss) for loss in native_detector.criterion(native_predictions, native_assigned).values())
     passed("native resolution: 960x540 input -> 960x544 padded forward and finite losses")
 
     reference_files = ("models/fcos.py", "models/resnet50.py", "models/fpn.py", "models/head.py",

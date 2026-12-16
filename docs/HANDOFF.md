@@ -8,8 +8,8 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 ## Trạng thái nhanh
 
 - **Giai đoạn hiện tại:** DETR gốc với ResNet-50 đã nối vào pipeline trên nhánh `feat/detr-from-scratch`. Config `configs/experiments/detr_r50.yaml` chọn model tự viết và dataset UA-DETRAC.
-- **Registry dữ liệu:** `build_dataloaders(config)` hỗ trợ `dummy`, `ua_detrac` và `soict`. UA-DETRAC trả đủ train/val/test từ ảnh/XML và nhận cả cấu trúc phẳng trên lab2 lẫn cấu trúc lồng trên Kaggle.
-- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS chỉ Normalize rồi padding theo batch, không resize ảnh. Vì thế box và vùng ignore giữ nguyên tọa độ ảnh gốc.
+- **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy`, `ua_detrac` và `soict`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML, SOICT đọc COCO JSON (Roboflow export). UA-DETRAC nhận cả cấu trúc phẳng trên lab2 lẫn cấu trúc lồng trên Kaggle.
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS và RetinaNet dùng chung `ResNetFPNDetector` (`Resize(min_size, max_size)` giữ tỉ lệ — giữ nguyên kích thước với preset 540×960 UA-DETRAC và 720×1280 SOICT — + `Normalize()` rồi padding theo batch, `predict()` quy đổi tọa độ box về ảnh gốc).
 - **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
 - **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
 - **Baseline DETR:** Trên UA-DETRAC thật, lượt lab2 dừng theo early stopping ở bước 12.000. mAP validation tốt nhất 0,0103%, chưa có kết quả đánh giá trên test.

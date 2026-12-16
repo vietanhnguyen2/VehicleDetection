@@ -76,6 +76,7 @@ def test_embedded_modules_and_configs_match_canonical_files_verbatim() -> None:
         "src.cli.evaluate",
     }
     assert expected_modules.issubset(manifest)
+    assert "src.gui.static" not in manifest
 
     source_cells = {
         cell["metadata"]["vd_module"]: _cell_text(cell)
