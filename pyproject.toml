@@ -1,8 +1,14 @@
 [project]
 name = "vehicle-detection"
 version = "0.1.0"
+description = "Multi-model real-time vehicle detection, benchmarking, and traffic analysis framework"
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "numpy",
+    "pillow",
+    "pyyaml>=6.0",
+]
 
 [dependency-groups]
 eda = [
@@ -13,3 +19,36 @@ eda = [
     "pillow",
     "pyarrow>=25.0.1",
 ]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.11.0",
+]
+train = [
+    "matplotlib",
+    "pycocotools",
+    "torch>=2.2",
+    "torchvision>=0.17",
+]
+detr = [
+    "timm",
+    "transformers>=4.40",
+]
+yolo = [
+    "ultralytics>=8.3",
+]
+
+[tool.uv]
+# Application / research repo, not a distributable library: `src` is the top-level package.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

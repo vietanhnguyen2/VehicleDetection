@@ -1,0 +1,94 @@
+# Baseline 3: End-to-end Transformer detector (Deformable DETR / RT-DETR / DETR via HuggingFace).
+# Swap `model.variant` to compare DETR family members without code changes:
+#   - "SenseTime/deformable-detr" (multi-scale, stronger on small vehicles)
+#   - "PekingU/rtdetr_r50vd"      (real-time hybrid encoder)
+#   - "facebook/detr-resnet-50"   (classic DETR reference)
+experiment_id: exp03_detr_r50
+run_name: deformable_detr_r50_baseline
+seed: 42
+device: auto
+output_dir: outputs/exp03_detr_r50
+tags:
+  - baseline
+  - transformer
+  - detr
+
+model:
+  architecture: detr
+  variant: SenseTime/deformable-detr
+  num_classes: 4
+  class_names: [car, bus, van, others]
+  pretrained: true
+  pretrained_backbone: true
+  input_size: [540, 960]
+  min_size: 540
+  max_size: 960
+  score_thresh: 0.05
+  nms_thresh: 0.6
+  detections_per_img: 100
+  extra:
+    backbone_param_keywords: [backbone]
+
+data:
+  dataset: ua_detrac
+  root: data/raw/UA-DETRAC
+  split_config: configs/ua_detrac_split.json
+  train_stride: 10
+  val_stride: 10
+  test_stride: 1
+  mask_ignored_on_train: true
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 20000
+  amp_enabled: true
+  validation_interval: 2000
+  optimizer:
+    name: adamw
+    lr: 0.0001
+    backbone_lr: 0.00001
+    weight_decay: 0.0001
+    grad_clip_norm: 0.1
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.7
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 2000
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: true
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [540, 960]
+  include_postprocess: true

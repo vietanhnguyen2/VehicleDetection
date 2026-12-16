@@ -7,17 +7,24 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 ## Trạng thái nhanh
 
-- **Giai đoạn hiện tại:** Bước 2 — hiểu data (chưa train gì).
-- **Việc tiếp theo:** Bước 3 — viết script chuyển nhãn theo
-  [Quyết định dữ liệu v1](dataset.md#quyết-định-dữ-liệu-v1-2026-11-23) và
-  `configs/ua_detrac_split.json`, xuất COCO JSON + YOLO TXT, vẽ lại kiểm tra; rồi chạy thử YOLO.
-- **Đang chờ người dùng:** không có cho phần dữ liệu (người dùng giao agent tự chốt D1–D8).
-  Còn mở: phiên bản 4 mô hình, độ phân giải đầu vào, deadline/mức tích hợp đếm xe.
+- **Giai đoạn hiện tại:** Nhánh `feat/fcos-from-scratch`: kiến trúc FCOS (`74c28ad`), refactor `detectors/`/`ops/`, tích hợp train/evaluate/inference FCOS, cải tiến checkpoint/monitor/evaluation, dependency lock và script/tài liệu kiểm chứng đã được verify và chia commit tại local (chưa push).
+- **Registry dữ liệu:** `build_dataloaders(config)` đã hỗ trợ `dummy` và `ua_detrac`; UA-DETRAC trả đủ bộ nạp train/val/test từ ảnh/XML.
+- **Transform dùng chung:** `src/data/transform.py` chứa chuyển tensor, compose, Resize, augment và Normalize. Dataset vẫn trả `[0, 1]`; FCOS chỉ Normalize rồi padding theo batch, không resize ảnh. Vì thế box và vùng ignore giữ nguyên tọa độ ảnh gốc.
+- **Triển khai mô hình:** tự viết cả bốn kiến trúc từ đầu; adapter thư viện hiện tại chỉ là khung tích hợp ban đầu, cần thay bằng model tự triển khai.
+- **FCOS:** `models/fcos/` chỉ chứa kiến trúc; assignment/loss ở `training/fcos/`, postprocess ở `inference/fcos/`, ops ở `ops/`. `detectors/fcos.py` ghép các bước cho trainer/evaluator chung. Base/registry và adapter khác đã chuyển về `detectors/`; dùng `from src.detectors import build_detector`. Đã verify và chia commit theo chức năng tại local; xem `docs/fcos_usage.md`.
+- **RetinaNet (nhánh `feat/retinanet-from-scratch`, PR vào `dev`):** baseline bổ sung; model, anchor, matcher, loss, postprocess, detector, config UA-DETRAC/SOICT và notebook `notebooks/train_retinanet_kaggle.ipynb` đã xong và kiểm chứng trên CPU; chờ review rồi chạy Kaggle. Xem `docs/retinanet_usage.md`.
+- **Việc tiếp theo:**
+  0. Review PR RetinaNet, chạy `smoke_test` rồi train thật trên Kaggle (UA-DETRAC và SOICT).
+  1. Người dùng review phần tích hợp train/predict FCOS và chạy thử dữ liệu thật trên Kaggle/server.
+  2. Người dùng chạy thử loader và overlay trên dataset thật ở Kaggle/server; agent không cần tải dataset hoặc chạy dữ liệu thật tại local.
+- **Đã được người dùng duyệt:** commit/push kiến trúc, tiếp tục train/predict, refactor toàn bộ theo cách tách chức năng, kiểm chứng cuối và tách commit theo ý nghĩa tại local (chưa yêu cầu push/PR).
+- **Còn mở:** độ phân giải đầu vào / deadline / mức tích hợp đếm xe.
 
 ## Quyết định đã chốt
 
 | Ngày | Quyết định | Lý do |
 | --- | --- | --- |
+| 2026-12-03 | **Tự triển khai từ đầu cả bốn model**, không dùng detector dựng sẵn từ Torchvision / Hugging Face / Ultralytics làm triển khai cuối | Người dùng xác nhận khi duyệt khung code và yêu cầu mở PR vào `dev`; giữ giao diện dùng chung để tích hợp model tự viết |
 | 2026-11-22 | Dataset chính là **UA-DETRAC** (bản chính thức của tác giả) | Video từ camera cố định ở đường (cầu vượt, phần lớn không phải giao lộ); có nhãn che khuất, truncation, thời tiết, ID xe; split train/test theo video có sẵn |
 | 2026-11-23 | **Chỉ dùng UA-DETRAC**, không thêm dataset khác | Khớp nhất với phần Contents của proposal (benchmark 4 detector, xe nhỏ/che khuất; box do người gán, có nhãn che khuất). Đã cân nhắc FLUID/SinD (drone, có pha đèn, nhãn nhiều khả năng do máy sinh), TSBOW, MIO-TCD, AI City Track 1. **Giới hạn phải ghi trong paper:** không có cảnh nhìn trọn giao lộ, không có vạch/hướng đếm hay pha đèn, không có nhãn xe hai bánh; phần đếm xe/đèn sẽ phải tự định nghĩa vạch đếm trên video UA-DETRAC hoặc dùng mô phỏng |
 | 2026-11-22 | Tải và giữ **toàn bộ frame** (không lấy mẫu khi tải) | ~10 GB là chấp nhận được; linh hoạt khi đổi tỉ lệ lấy mẫu hoặc chạy video liên tục cho đếm xe |
@@ -29,7 +36,7 @@ chốt một quyết định (ghi ngày, mới nhất ở trên cùng trong ph�
 
 - Stride train chính thức (5 hay 10) — chốt theo ngân sách GPU sau lần chạy thử.
 - Độ phân giải đầu vào cho benchmark (biến kiểm soát; xem `docs/dataset.md` EDA chi tiết mục 1).
-- Phiên bản 4 mô hình (đề xuất: Faster R-CNN R50-FPN, FCOS R50-FPN, Deformable DETR hoặc RT-DETR, YOLOv8/YOLO11) và framework (MMDetection + Ultralytics).
+- Phiên bản, backbone và kích thước cụ thể của bốn model tự triển khai; các phiên bản trong YAML hiện tại là tham khảo của adapter ban đầu.
 - Deadline, số thành viên, yêu cầu nộp, mức tích hợp đếm xe/điều khiển đèn.
 
 ## Data hiện có
@@ -47,6 +54,10 @@ data/raw/UA-DETRAC/                         (~9.9 GB, không commit)
 
 Lưu ý: thư mục ảnh chứa cả video train lẫn test; dùng tên file XML để biết video
 thuộc tập nào.
+
+Cấu trúc trên ghi lại bản tải ban đầu. Bộ đọc hiện tại dùng cấu trúc Kaggle lồng
+tên folder hai lần như `DATASET_STRUCTURE_VI.md`; xem `docs/ua_detrac_usage.md`
+để truyền đúng folder tổng.
 
 Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
@@ -73,6 +84,177 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 7. Viết báo cáo.
 
 ## Nhật ký
+
+### 2026-12-07 (RetinaNet — triển khai và kiểm chứng CPU, chờ review)
+- Người dùng phụ trách train RetinaNet trên Kaggle (UA-DETRAC `bratjay/ua-detrac-orig` và SOICT `phamduccuong05/soict-hackathon-coco`), mỗi model một notebook, đổi dataset qua `SETTINGS`. Người dùng duyệt 4 quyết định: (1) chuyển ResNet50/FPN sang `src/models/backbones/`; (2) smooth L1 mặc định, đổi được sang L1/GIoU; (3) recipe train giữ y FCOS, anchor mặc định theo paper; (4) tổng quát builder notebook.
+- Người dùng xác nhận RetinaNet là baseline bổ sung, không thay kiến trúc nào trong proposal; yêu cầu chia commit theo chức năng, push và mở PR vào `dev`.
+- Thêm `src/ops/losses.py` (focal loss dùng chung với FCOS, GIoU XYXY) và `detectors/resnet_fpn.py` (resize/normalize/pad và đóng băng stage/BN dùng chung). FCOS chỉ đổi đường import và lớp cha; toàn bộ test FCOS pass.
+- `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`; `build_fcos_kaggle_notebook.py` giữ lại làm wrapper. Notebook FCOS build lại: mọi cell ngoài module nhúng giống hệt bản trước.
+- Đối chiếu Torchvision 0.29.2 (chỉ trong test): anchor khớp tuyệt đối; box coder, matcher, focal loss, L1/smooth L1/GIoU loss (batch 1) và postprocess khớp. Khác biệt có chủ đích: stride danh nghĩa cho P6/P7, chuẩn hóa loss theo batch, β smooth L1 = 1/9 (Torchvision β=1.0), bỏ box diện tích 0 sau clip.
+- Kiểm tra: 238 test pass, 1 skip có sẵn (thiếu dữ liệu SOICT local), gồm chạy notebook RetinaNet/FCOS ở môi trường cô lập; `ruff check src tests scripts` và `git diff --check` pass; CLI train 4 iteration trên dữ liệu giả. Dùng venv tạm torch 2.15.0+cpu vì `uv sync` bản CUDA quá chậm. Chưa chạy dữ liệu thật, GPU/AMP hay đánh giá hội tụ.
+### 2026-12-13 (GUI demo đèn giao thông, nhánh `feat/traffic-logic` + `feat/traffic-ui`)
+- `feat/traffic-logic` (từ `dev`): chỉ logic tính chu kỳ (`src/traffic/`). `feat/traffic-ui` (từ nhánh logic): GUI.
+  Chạy với YOLO26m đã train cần thêm code từ `feat/yolo26m-from-scratch`; demo `--mock` không cần.
+- Thêm `src/traffic/` (tính chu kỳ 2 pha từ số xe) và `src/gui/`
+  (server HTTP stdlib + trang tĩnh bố cục dấu cộng). Hướng dẫn chạy: README mục "Demo GUI".
+- Model nạp qua `DetectorPredictor.from_config` nên dùng được mọi detector trong registry.
+- Weights: Kaggle dataset `ghosteater1311/yolo26m-musgd`, file `yolo26m-ua-detrac-musgd.pth`
+  (tải về `checkpoints/`, ngoài Git). Nạp strict thành công; Mac MPS ~0,063 s/frame 960×540.
+- Frame demo: tải mẫu từ Kaggle `bratjay/ua-detrac-orig` vào `data/demo/` (mỗi 4 frame lấy 1, nên `--fps 6.25`).
+- Đã chạy GUI (bản logic cũ theo từng frame) với weights thật trên MVI_40701 (13 xe → xanh 36 s). Chưa đánh giá
+  chất lượng detector; demo không phải bằng chứng đèn thích ứng tốt hơn đèn chu kỳ cố định.
+- Đổi demo thành **một chu kỳ**: chạy model trên 4 video → số xe TB mỗi frame từng hướng → `plan_cycle()`
+  tính xanh/vàng/đỏ cho chu kỳ tiếp theo → trang chạy chu kỳ đó một lần → phát lại video có box
+  rồi hiện bảng số xe TB. Bỏ bộ điều khiển mô phỏng theo từng frame.
+  Trang không còn form cấu hình; thông số lấy từ tham số dòng lệnh của server.
+- Thêm chế độ `--mock` (`src/gui/mock.py`): frame tổng hợp + detector giả phát lại box, để demo chạy
+  không cần dataset/weights; model thật gắn vào sau qua `--config/--weights`.
+- Còn mở: số xe hiện là "số xe trong khung hình", chưa có tracking/đếm qua vạch; chưa có mô phỏng
+  để so với đèn chu kỳ cố định.
+### 2026-12-14 (Kiểm chứng YOLO26m tại `bbd1b2a`)
+- [Báo cáo kiểm chứng](yolo_verification.md) ghi kết quả 7 test YOLO26m, hai bước MuSGD có resume và kiểm tra CLI trên mẫu UA-DETRAC, SOICT. Chưa đánh giá GPU hoặc dữ liệu thật.
+- Đã tái hiện hai trường hợp cần lưu ý khi mọi CIoU của các ứng viên cùng bằng 0 sau khi chặn âm và khi đổi riêng `model.detections_per_img`. Giữ nguyên code, giới hạn 100 và cấu hình train.
+
+### 2026-12-13 (YOLO26m dùng backbone pretrained)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) nạp các lớp 0–10 từ `weights/yolo26m.pt` chính thức của Ultralytics. [Bộ nạp](../src/models/yolo26m/pretrained_backbone.py) kiểm tra SHA-256. Backbone tiếp tục học, neck và head giữ nguyên cách khởi tạo.
+- Đã kiểm tra trên CPU với dữ liệu mẫu, đối chiếu P3–P5, chạy một bước MuSGD và nạp lại checkpoint khi thiếu file COCO. Chưa đo mAP trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md) và [notebook Kaggle](../notebooks/train_yolo26m_kaggle.ipynb).
+
+### 2026-12-12 (YOLO26m trên nhánh `feat/yolo26m-from-scratch`)
+- [Preset YOLO26m](../configs/experiments/yolo26m.yaml) dùng MuSGD, ProgLoss theo bước cập nhật thành công, BatchNorm mới và ngưỡng confidence riêng cho đánh giá (0.001) và suy luận (0.25). Giữ giới hạn 100 detection/ảnh.
+- Kiểm tra bằng dữ liệu mẫu trên CPU gồm hai bước MuSGD, lưu và nạp lại checkpoint giữa hai bước, đánh giá và suy luận. Cấu hình mới cần chạy riêng trên UA-DETRAC thật. Xem [hướng dẫn](yolo_usage.md).
+
+### 2026-12-05 (FCOS — verify cuối và tách commit theo chức năng)
+- Rà soát cuối toàn bộ working tree trên nhánh `feat/fcos-from-scratch`: toàn bộ 193 test CPU pass, `ruff check` trên `src`, `tests` và scripts pass, `uv pip check` và đối chiếu `requirements.txt` với `uv export` khớp chính xác, `scripts/verify_fcos_reference.py` pass cả 9 nhóm kiểm tra (`rtol=0`, `atol=0`), không còn import cũ `src.models.*` ngoài kiến trúc FCOS.
+- Sửa 2 lỗi nhỏ phát hiện khi rà soát: dùng `getattr(self.train_loader, "generator", None)` trong `Trainer` (tránh `AttributeError` khi `train_loader` không phải `DataLoader`) và bỏ `--override model.min_size/max_size` đã cũ trong ví dụ FCOS ở `README.md`. Lỗi chung `benchmark_detector()` bỏ qua `include_postprocess=false` giữ nguyên ghi nhận như trong `docs/fcos_verification.md`.
+- Chia toàn bộ thay đổi thành các commit nhỏ theo ý nghĩa chức năng tại local (chưa push); từng commit được tách sạch theo ranh giới module và thứ tự phụ thuộc.
+
+### 2026-12-04 (FCOS — audit đối chiếu implementation gốc)
+- Người dùng xác nhận bản gốc tại `D:\Downloads\CV from Scratch\Object Detection\Pytorch_implementation\FCOS`. Báo cáo đầy đủ: [`fcos_verification.md`](fcos_verification.md); script chạy lại: `scripts/verify_fcos_reference.py`.
+- Khi đồng bộ weights/recipe, preprocessing không augment, P3–P7/raw predictions, 12 ca assignment, từng loss, postprocess/NMS và hai update qua Trainer thật của hai bản khớp chính xác (rtol=0, atol=0). Forward/loss hữu hạn ở kích thước gốc 960×540 sau padding 544×960.
+- 97 test FCOS/UA-DETRAC pass; toàn bộ 193 test pass trên CPU sau thay đổi bỏ resize. Ruff và whitespace pass. CLI train hai update có COCO validation, lưu weights/checkpoint/history/plot; CLI evaluate và inference folder đã chạy bằng dữ liệu giả.
+- Recipe mặc định khác bản gốc: augment chưa có tác dụng trong YAML mới, không random resize, center radius 1.5 thay 0, LR/scheduler/batch/ngân sách và tùy chọn pretraining khác. Checkpoint gốc không trực tiếp resume được wrapper mới; xem báo cáo. Không tự đổi recipe trong lượt audit.
+- Phát hiện lỗi benchmark chung: `include_postprocess=false` vẫn gọi postprocess; đã kiểm tra bằng bộ đếm, chưa sửa. CUDA/dataset thật/hội tụ chưa kiểm chứng; artifact local ở `outputs/fcos_verification/`.
+
+### 2026-12-04 (FCOS — inference ảnh, training monitor và dependency)
+- Theo yêu cầu hoàn thiện cùng lượt, nối đầy đủ optimizer/scheduler, checkpoint/resume, monitor, logging và evaluate vào trainer chung; không thêm trainer FCOS riêng.
+- Checkpoint bổ sung RNG Python/NumPy/PyTorch/CUDA và generator DataLoader; tương thích checkpoint cũ. Test augmentation ngẫu nhiên và dropout với num_workers=0 cho tham số cuối khớp chạy liên tục. Worker RNG/prefetch chưa được lưu để tái lập từng bit khi nhiều worker.
+- Monitor ghi history JSONL, tự xuất biểu đồ loss/LR/mAP khi kết thúc, lưu đầy đủ validation gần nhất và log cấu hình optimizer/scheduler/device cùng kết quả ra console/file. Biểu đồ dùng Agg để chạy không cần GUI.
+- Evaluate tự lưu JSON và báo cáo text; sửa COCO AP với max_detections khác 100 và metric kích thước khi có dự đoán ngoài nhóm. Dùng COCOeval chính thức cho backend coco.
+- Inference ảnh/folder frame đọc từng batch, giữ thứ tự và tọa độ ảnh gốc; nạp plain weights hoặc checkpoint không tải ImageNet. Chưa thêm đọc trực tiếp file video.
+- Cập nhật uv.lock và xuất requirements.txt từ nhóm train; giữ pyproject.toml là nguồn dependency. Đã đồng bộ .venv bằng uv sync --locked --group train --group dev; xem README và docs/fcos_usage.md.
+- Kiểm tra CPU: toàn bộ 193 test pass cả trên môi trường ban đầu (PyTorch 2.9.1) và .venv theo lock mới (PyTorch 2.15.0); Ruff, uv pip check và đối chiếu requirements với uv export pass. Chưa chạy dữ liệu thật/CUDA hoặc đánh giá hội tụ.
+- Chưa commit/push phần tích hợp mới.
+
+### 2026-12-04 (FCOS — bỏ resize khỏi detector)
+- Bỏ `Resize(min_size, max_size)` khỏi FCOS vì ảnh UA-DETRAC gốc 960×540 đã khớp cấu hình 540/960 nên bước này không đổi ảnh train; inference giữ nguyên kích thước ảnh đầu vào.
+- `FCOSDetector` vẫn dùng chung `_prepare_images()` cho `compute_loss()` và `predict()`: mỗi đường đều đưa ảnh RGB `[0,1]` vào detector, rồi Normalize và padding theo batch. `min_size/max_size` được bỏ khỏi YAML FCOS.
+- Cập nhật `docs/fcos_usage.md`; các test cấu hình FCOS không còn đặt min/max resize. Chưa chạy test trong lượt này.
+
+### 2026-12-04 (FCOS — refactor theo chức năng, chờ review)
+- Người dùng duyệt chuyển assignment/loss sang `training/fcos`, decode/postprocess sang `inference/fcos`, detector/base/registry sang `detectors`, geometry/IoU/NMS sang `ops`; `models/fcos` chỉ còn kiến trúc.
+- Di chuyển cả adapter dummy/Faster R-CNN/DETR/YOLO và Torchvision base sang `detectors` để cùng vai trò; giữ logic, chỉ cập nhật import. CLI, trainer, evaluator, predictor và test dùng namespace mới.
+- `Resize` nằm trong `data/transform.py` cho các pipeline cần đổi kích thước. Tại thời điểm tích hợp ban đầu, FCOS gọi Compose Resize/Normalize rồi `batch_images`; quyết định hiện tại bỏ Resize khỏi FCOS được ghi trong nhật ký mới nhất.
+- Đối chiếu tensor trước/sau: loss và box/score/label khớp chính xác; state_dict trước refactor nạp được với strict=True. Kiểm tra import trong tiến trình mới để phát hiện circular imports.
+- Kiểm tra sau refactor: toàn bộ 155 test pass, Ruff và whitespace pass; CLI FCOS chạy hai bước train có validation trên dữ liệu giả. Logic của bảy module detector/base/registry cũ giữ nguyên ngoài đường import.
+- Chưa commit/push phần refactor; dataset thật/CUDA AMP vẫn do người dùng kiểm chứng trên Kaggle/server.
+
+### 2026-12-04 (FCOS — tích hợp train và predict, chờ review)
+- Đã push `74c28ad` lên `origin/feat/fcos-from-scratch` theo yêu cầu. Phần tích hợp mới giữ ở working tree, chưa commit/push.
+- Tái sử dụng loss, geometry và postprocess/NMS của FCOS standalone. Target assignment nhận trực tiếp XYXY/nhãn 0-based, bỏ phụ thuộc VOC/config global và difficult objects; giữ regression ranges, center sampling và chọn box nhỏ nhất.
+- `FCOSDetector` gọi chính `FCOS` tự viết, resize ảnh/box, Normalize dùng chung và `batch_images`. `compute_loss` trả ba loss cho Trainer hiện có; không thêm trainer riêng hay nhánh FCOS đặc biệt trong trainer chung.
+- Decode l/t/r/b, score kết hợp class/centerness, bỏ padding, clip/top-k, NMS riêng từng lớp và trả tọa độ ảnh gốc. `predict` giữ nguyên mode trước đó của từng submodule.
+- YAML không nạp pretrained detector/backbone theo mặc định, train toàn bộ backbone. Backbone ImageNet là tùy chọn; freeze stage giữ BatchNorm cố định. Thêm tham số focal loss/prior/min box size và `docs/fcos_usage.md`.
+- Kiểm tra local: test riêng assignment/loss/postprocess và test tích hợp thật qua Trainer, checkpoint/resume cả momentum/scheduler, JPEG/XML UA-DETRAC mẫu và CLI train hai bước có validation. Chưa chạy dataset thật/GPU, CUDA AMP hay đánh giá hội tụ.
+- Kết quả cuối: toàn bộ 146 test pass trên CPU; `ruff check src tests` và `git diff --check` pass. CLI dùng ảnh giả 64×96, không tải dataset hoặc weights; con số này chỉ xác nhận luồng chạy, không phải kết quả mô hình trên dữ liệu thật.
+
+### 2026-12-03 (FCOS — kiến trúc đã duyệt)
+- Người dùng duyệt phần kiến trúc và việc bỏ adapter thư viện, yêu cầu commit; chưa yêu cầu push hoặc triển khai phần tiếp theo.
+- Sau review, người dùng yêu cầu bỏ adapter FCOS Torchvision: xóa `adapter.py`, bỏ export `FCOSAdapter` và đăng ký FCOS cũ. Giữ kiến trúc `FCOS` để dùng trực tiếp; chưa train/predict qua registry cho đến bước tích hợp loss/postprocess. Các adapter model khác giữ nguyên.
+- Tái sử dụng ResNet50, FPN, FCOSHead và FCOS từ thư mục FCOS standalone của người dùng; giữ thuật toán và cách khởi tạo, rút gọn comment tiếng Anh và thêm type hints.
+- `num_classes` là tham số bắt buộc, bỏ phụ thuộc config VOC 20 lớp. Backbone có tùy chọn ImageNet V1; mặc định khởi tạo ngẫu nhiên, FPN/head không dùng detector pretrained.
+- Forward nhận tensor đã normalize và pad, trả ba nhánh class logits / khoảng cách pixel l/t/r/b / centerness logits cùng features P3–P7. Không thêm normalize/padding riêng.
+- Chuyển `src/models/fcos.py` thành package chứa kiến trúc; registry không còn xây FCOS thư viện khi yêu cầu `architecture=fcos`.
+- Chỉ kiểm tra forward/backward kiến trúc bằng tensor mẫu; chưa có loss detection, target assignment hoặc decode/NMS cho model mới. Chưa train dữ liệu thật/GPU.
+- Kiểm tra: 9 test kiến trúc và toàn bộ 122 test pass trên CPU; Ruff pass. Lượt full suite đầu lỗi quyền truy cập thư mục temp mặc định Windows; chạy lại với `--basetemp=.test_tmp/<folder-moi>` đã pass. Test dùng một CPU thread để giảm chi phí tensor nhỏ.
+
+### 2026-12-03 (commit và PR data/transform)
+- Người dùng yêu cầu commit phần transform/augment còn lại, push nhánh `feat/ua-detrac-dataloader` và tạo PR vào `dev` với mô tả tiếng Anh bao quát toàn bộ thay đổi so với `dev`.
+- Chia phần mới thành commit augment, tái sử dụng preprocessing ở model/inference và tài liệu. Bốn commit Dataset, DataLoader, preview và tài liệu trước đó được giữ nguyên.
+- Kiểm tra trước khi xuất bản: 113 test pass; Ruff và whitespace pass. PR description tiếng Anh bao quát Dataset/XML, DataLoader/split, masking, transform/augment, normalization, preview, tài liệu và giới hạn kiểm chứng.
+- Giới hạn kiểm chứng giữ nguyên: test JPEG/XML mẫu và model chạy offline tại local; người dùng tự chạy dữ liệu thật/GPU trên Kaggle/server.
+
+### 2026-12-03 (bổ sung augment và công tắc — chờ review)
+- Người dùng cho phép thực hiện toàn bộ phần mở rộng, chỉ giữ GaussianBlur và RandomGrayscale; bỏ đề xuất random resize, Gaussian noise và crop.
+- Thêm hai phép mới trong cùng `src/data/transform.py`; ColorJitter có xác suất riêng. `augment_enabled` tắt toàn bộ augment, từng xác suất bằng 0 tắt riêng phép đó.
+- Blur/grayscale/color chỉ đổi pixel, giữ nguyên target. Horizontal flip tiếp tục cập nhật box và ignore cùng ảnh; nhãn lớp và ID xe giữ nguyên.
+- Pipeline chỉ gắn vào train. Masking ignore vẫn chạy sau augment, giữ giá trị 0.5; grayscale trả ảnh 3 kênh có thể chỉnh sửa để bước masking hoạt động.
+- Cập nhật hướng dẫn YAML cho xác suất, mức làm mờ và công tắc chung. Thay đổi chưa commit.
+- Kiểm tra: toàn bộ 113 test pass; Ruff và whitespace pass. Test bao gồm công tắc chung/từng phép, giữ nguyên nhãn, train-only và grayscale kết hợp masking ignore. Chưa chạy dữ liệu thật/GPU.
+
+### 2026-12-03 (transform dùng chung — chờ review)
+- Người dùng yêu cầu gom `Compose`, `ToTensor`, `Normalize` và augment vào một file `src/data/transform.py`, thay cho folder nhiều file.
+- Dataset và inference tái sử dụng `ToTensor`; DETR bỏ phép normalize riêng, Torchvision thay callback normalize bằng lớp dùng chung và giữ resize/padding hiện tại.
+- UA-DETRAC nhận chuỗi augment tùy chọn; loader chỉ gắn augment cho train qua `horizontal_flip_prob`, `brightness`, `contrast`, `saturation` (mặc định tắt).
+- Lật ngang cập nhật box và vùng ignore; raw XML metadata giữ nguyên. Tô xám ignore sau augment màu để giữ đúng giá trị 0.5.
+- Không đổi cách YOLO/Dummy nhận ảnh `[0, 1]`. Các adapter detector thư viện vẫn chỉ là khung ban đầu, sẽ được thay bằng model tự viết.
+- Kiểm tra local: toàn bộ 96 test pass, gồm cả train/predict với Faster R-CNN và FCOS không tải weights, kiểm tra normalize một lần, augment/ignore và vòng chạy CLI. Ruff và kiểm tra whitespace pass; chưa chạy dataset thật/GPU. Thay đổi chưa commit.
+
+### 2026-12-03 (UA-DETRAC — duyệt và chia commit)
+- Người dùng duyệt phần data UA-DETRAC và yêu cầu commit thành các phần nhỏ theo chức năng: Dataset, DataLoader/registry, preview và tài liệu.
+- Các commit code kèm test tương ứng; bản stage được kiểm tra độc lập trước khi commit.
+- Dữ liệu thật vẫn do người dùng kiểm chứng trên Kaggle/server; không coi kiểm tra JPEG/XML mẫu ở local là kết quả chạy dữ liệu thật.
+
+### 2026-12-03 (UA-DETRAC — phần 3)
+- Thêm `scripts/preview_ua_detrac.py`: nhận folder tổng, chọn XML train/test, video, stride và số ảnh; xuất PNG với box, tên lớp, ID xe và viền vàng vùng ignore.
+- `--mask-ignored` dùng chính Dataset để xem ảnh/box sau xử lý train; không thêm logic đọc XML hoặc masking riêng.
+- Thêm `docs/ua_detrac_usage.md` và liên kết README: cấu trúc root, YAML data/loader, đọc một batch, preview và gọi từ notebook Kaggle.
+- Kiểm tra local: 10 test preview pass, toàn bộ 73 test pass; `ruff check src tests scripts/preview_ua_detrac.py`, CLI `--help` và kiểm tra whitespace pass.
+- Người dùng xác nhận dữ liệu thật ở Kaggle/server và sẽ tự chạy. Agent chỉ code và kiểm tra kỹ bằng JPEG/XML mẫu tại local; chưa xác nhận kết quả trên dữ liệu thật/GPU.
+
+### 2026-12-03 (UA-DETRAC — refactor để review)
+- Theo yêu cầu người dùng, tách `src/data/ua_detrac.py` thành package `src/data/ua_detrac/`.
+- `dataset.py` chứa `UADetracDataset`; `dataloader.py` chứa split và builder; `utils.py` chứa đọc XML, cấu trúc annotation, xử lý box và metadata che khuất.
+- `__init__.py` export hai điểm gọi cũ, giữ cách import qua `src.data.ua_detrac` cho registry và các test.
+- Thêm docstring, comment theo bước xử lý và khoảng cách giữa các nhóm lệnh; giữ quy tắc dữ liệu hiện tại. Phần 3 vẫn chờ duyệt phần 2.
+- Kiểm tra sau refactor: toàn bộ 63 test pass, `ruff check src tests` và kiểm tra whitespace pass. Test dùng dữ liệu mẫu; chưa kiểm chứng dataset thật/GPU/multiple workers.
+
+### 2026-12-03 (UA-DETRAC — phần 2)
+- Thêm stride theo số frame gốc (offset 1) và tùy chọn masking vào `UADetracDataset`.
+- Khi bật `data.mask_ignored_on_train`, train tô vùng ignore bằng xám 0.5 và bỏ GT ≥ 50% diện tích trong hợp vùng ignore; lọc đồng bộ nhãn và metadata. Val/test giữ ảnh và nhãn gốc.
+- Thêm `build_ua_detrac_loaders(config)`, đăng ký `ua_detrac` và export trong `src.data`.
+- Chia train/val theo trọn nhóm cảnh trong split JSON, test theo XML test chính thức; kiểm tra mapping lớp, độ đầy đủ của split và video trùng giữa các tập. Stride/batch/worker lấy từ config thí nghiệm.
+- Dùng `detection_collate`, hỗ trợ `ResumableBatchSampler`, seed riêng cho DataLoader và giữ batch cuối của val/test.
+- Kiểm tra bằng JPEG/XML mẫu, gồm một bước train/evaluate qua giao diện chung. Chưa chạy dataset thật trên Linux/GPU; script overlay thuộc phần 3.
+
+### 2026-12-03 (UA-DETRAC — phần 1)
+- Thêm `UADetracDataset` theo tài liệu người dùng cung cấp `DATASET_STRUCTURE_VI.md`; giữ nguyên tài liệu này.
+- Người dùng yêu cầu chỉ nhận đường dẫn folder tổng và dùng đúng cấu trúc Kaggle lồng tên hai lần; bỏ hàm dò layout và hỗ trợ layout phẳng. Chỉ lập chỉ mục frame có XML, sắp theo số frame gốc.
+- Ảnh được giải mã khi lấy mẫu, trả RGB float32 `[0, 1]`; box được clip theo kích thước ảnh thật và giữ bản XYWH gốc cho các target còn hợp lệ.
+- Giữ ID track, metadata motion/truncation, vùng ignore, vùng occlusion gốc và tính tỷ lệ che theo D5 hiện có. Không suy ra đơn vị speed, orientation hoặc FPS.
+- Chưa áp dụng split validation/stride, masking train, dựng DataLoader hoặc đăng ký dataset; các bước này thuộc phần 2.
+- Test dùng JPEG/XML mẫu tại máy Windows; chưa chạy trên toàn bộ dataset Kaggle trong đường dẫn Linux của tài liệu.
+
+### 2026-12-03 (review khung code và định hướng model)
+- Người dùng duyệt khung code và yêu cầu mở PR `feat/multi-model-framework -> dev`.
+- Giữ `build_dataloaders(config)` làm điểm gọi chung, bỏ placeholder UA-DETRAC khỏi registry; chỉ đăng ký dataset khi có bộ nạp thật.
+- Chốt tự triển khai Faster R-CNN, FCOS, DETR và YOLO từ đầu; các adapter thư viện hiện tại sẽ được thay thế trong các bước sau.
+
+### 2026-12-02 (khung code đa mô hình & quy chuẩn Git)
+- Tạo branch `dev` từ `main` và branch làm việc `feat/multi-model-framework` từ `dev`.
+- Thêm [`CONTRIBUTING.md`](../CONTRIBUTING.md), PR template (`.github/pull_request_template.md`),
+  `CLAUDE.md`, và [`docs/architecture_and_plan.md`](architecture_and_plan.md) (lộ trình chi tiết,
+  đề xuất 4 mô hình baseline và phân tích khác biệt giữa dữ liệu video với ảnh tĩnh).
+- Xây khung code đa mô hình trong `src/`:
+  - `src/config/`: dataclass config phân tách + YAML presets (`configs/experiments/*.yaml`) + CLI override.
+  - `src/data/`: hợp đồng chuẩn (`DetectionPrediction`, `TrainStepOutput`, `detection_collate`, `batch_images`),
+    `ResumableBatchSampler`, `DummyDetectionDataset` và `DATASET_REGISTRY` (giữ slot `ua_detrac` cho PR dataset).
+  - `src/models/`: `BaseDetectorAdapter`, `MODEL_REGISTRY`, adapters cho `dummy`, `faster_rcnn`, `fcos`, `detr`, `yolo`.
+  - `src/training/`: `Trainer` chung (AMP + overflow skip, grad clip, `WarmupCosineLR`, atomic checkpoint/resume,
+    `validation_pending`, `EarlyStopping`, `TrainingHistory` JSONL, first-N-iter timing report).
+  - `src/evaluation/`: `DetectionEvaluator` (COCO `pycocotools` + pure-PyTorch fallback, lọc ignore D6,
+    phân nhóm kích thước COCO/DETRAC D4 & che khuất D5) và `benchmark_detector` (latency/FPS/Params/VRAM).
+  - `src/inference/` & `src/cli/`: các lệnh thống nhất `train`, `evaluate`, `benchmark`, `infer`.
+- Thêm bộ test tự động trong `tests/` và cập nhật `pyproject.toml`, `.gitignore`, `README.md`, `AGENTS.md`.
 
 ### 2026-11-23 (chốt dữ liệu v1)
 - Chạy lại toàn bộ từ đầu: dựng lại cache `data/raw/eda_cache/` (21 s), chạy notebook bằng nbconvert

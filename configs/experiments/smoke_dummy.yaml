@@ -1,0 +1,86 @@
+# Fast, zero-download smoke test config for verifying the full training,
+# checkpoint/resume, evaluation, and benchmark pipeline on CPU or GPU.
+experiment_id: exp00_smoke_dummy
+run_name: dummy_smoke
+seed: 42
+device: auto
+output_dir: outputs/exp00_smoke_dummy
+tags:
+  - smoke
+  - dummy
+
+model:
+  architecture: dummy
+  variant: tiny
+  num_classes: 4
+  class_names: [car, bus, van, others]
+  pretrained: false
+  pretrained_backbone: false
+  input_size: [256, 256]
+  min_size: 256
+  max_size: 256
+  score_thresh: 0.05
+  nms_thresh: 0.6
+  detections_per_img: 50
+  extra:
+    hidden_dim: 32
+    num_queries: 8
+
+data:
+  dataset: dummy
+  num_train_samples: 16
+  num_val_samples: 6
+  image_size: [256, 256]
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 2
+  num_workers: 0
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 12
+  amp_enabled: false
+  validation_interval: 6
+  optimizer:
+    name: adamw
+    lr: 0.001
+    weight_decay: 0.0001
+    grad_clip_norm: 5.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 3
+    warmup_factor: 0.1
+    decay_start_fraction: 0.5
+    min_lr_ratio: 0.1
+  early_stopping:
+    patience: 3
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 6
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 3
+    history_file: training_history.jsonl
+    timing_file: training_timing.json
+    timing_iters: 5
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: true
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 2
+  measure_iters: 5
+  batch_size: 1
+  input_size: [256, 256]
+  include_postprocess: true

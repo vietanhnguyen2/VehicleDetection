@@ -88,22 +88,67 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-11-23. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-13. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
   truy cập qua VS Code Remote SSH. Repo ở `~/projects/VehicleDetection`.
-  (Ghi chú cũ về macOS/MacBook chỉ là máy client.)
 - Dataset chính đã chọn: **UA-DETRAC** (bản chính thức), đã tải đủ vào `data/raw/UA-DETRAC/`.
   Ngày 2026-11-23 người dùng chốt **chỉ dùng UA-DETRAC**, không thêm dataset khác
   (đã cân nhắc FLUID, SinD, TSBOW, MIO-TCD, AI City; lý do và giới hạn trong `docs/HANDOFF.md`).
-- Dataset đã tải được đọc tại chỗ trong repo và được `.gitignore` loại khỏi Git.
-  Tuân theo quy định lab cho data/checkpoint/output mới. Notebook EDA lưu code
-  và tạo ảnh khi chạy, không lưu ảnh vào Git.
-- Đã có script audit, notebook EDA và cấu hình dependency nhóm `eda` trong
-  `pyproject.toml`. Xem [kết quả audit](docs/dataset.md). Đã chốt quy tắc dữ liệu v1 và
-  tập validation; chưa chuyển nhãn hoặc train.
-- Chưa chốt phiên bản mô hình, deadline, quy mô nhóm, mức tích hợp đếm xe/điều khiển đèn.
+- Đã hoàn tất audit/EDA, chốt quy tắc dữ liệu v1 (D1–D8) và `configs/ua_detrac_split.json`.
+- Đã xây khung code đa mô hình trong `src/` (`config`, `data` contracts + `dummy` loader,
+  `models` chứa kiến trúc, `detectors` chứa registry & detector cho `faster_rcnn`, `fcos`, `detr`, `yolo`, `training` engine,
+  `evaluation` hỗ trợ D4/D5/D6 & speed benchmarker, `inference`, `cli`) cùng `CONTRIBUTING.md`,
+  `configs/experiments/*.yaml`, `docs/architecture_and_plan.md` và bộ test `tests/`.
+- Trên nhánh `feat/ua-detrac-dataloader`, phần 1–2 đã thêm package `src/data/ua_detrac/`
+  (tách `dataset.py`, `dataloader.py`, `utils.py` để dễ review):
+  `UADetracDataset` nhận đường dẫn folder tổng và đọc đúng cấu trúc lồng trong `DATASET_STRUCTURE_VI.md`,
+  trả mẫu theo contracts và giữ metadata gốc. `build_ua_detrac_loaders` đã được đăng ký với tên `ua_detrac`.
+  Train/val tách trọn nhóm cảnh theo `configs/ua_detrac_split.json`; stride lấy từ config thí nghiệm.
+  Train áp dụng D7 khi bật `data.mask_ignored_on_train` (tô xám 0.5, bỏ GT ≥ 50% trong hợp vùng ignore);
+  val/test giữ nguyên ảnh và GT để evaluator áp dụng D6.
+  Phần 3 đã có `scripts/preview_ua_detrac.py` để vẽ box/ignore và xem masking train;
+  hướng dẫn cấu hình, chạy server và notebook Kaggle ở `docs/ua_detrac_usage.md`.
+  Theo yêu cầu người dùng, agent kiểm tra bằng dữ liệu mẫu ở local; người dùng tự chạy dataset thật trên Kaggle/server.
+  Người dùng đã duyệt toàn bộ phần data UA-DETRAC và yêu cầu chia commit theo chức năng (2026-12-03).
+- Transform dùng chung nằm trong **một file `src/data/transform.py`**, theo yêu cầu người dùng:
+  `Compose`, `ToTensor`, `Resize`, `Normalize`, `RandomHorizontalFlip`, `ColorJitter`, `GaussianBlur`, `RandomGrayscale`.
+  Dataset/inference dùng chung `ToTensor`; augment chỉ bật cho train qua config và mặc định tắt.
+  Dataset trả RGB `[0, 1]`; DETR/Torchvision gọi Normalize dùng chung ở đầu vào model để tránh normalize hai lần.
+  Masking ignore chạy sau augment màu để giữ xám 0.5; raw XML metadata giữ nguyên.
+  `data.augment_enabled` tắt/bật toàn bộ augment; từng phương pháp có xác suất riêng (`0` là tắt).
+  Theo yêu cầu người dùng, không thêm random resize, Gaussian noise hoặc crop.
+- Chưa chạy train/benchmark chính thức trên dữ liệu thật/GPU lab2, chưa chốt deadline và mức tích hợp đếm xe/điều khiển đèn.
+- **Quyết định mô hình (2026-12-03):** tự triển khai từ đầu cả Faster R-CNN, FCOS, DETR và YOLO;
+  không dùng các detector dựng sẵn từ Torchvision, Hugging Face hoặc Ultralytics làm triển khai cuối.
+  Các adapter thư viện trong nhánh hiện tại là khung tích hợp ban đầu, sẽ được thay bằng model tự viết.
+- **FCOS (2026-12-03):** data/transform đã merge vào `dev` qua PR #2. Nhánh
+  `feat/fcos-from-scratch` bắt đầu từ `dev` mới nhất; người dùng duyệt làm kiến trúc trước.
+  `src/models/fcos/` đã có ResNet50, FPN, head và FCOS tái sử dụng từ code standalone của người dùng,
+  nhận `num_classes` rõ ràng, không phụ thuộc config VOC. Forward nhận tensor đã normalize/pad,
+  trả raw predictions và P3–P7. Theo review của người dùng, đã bỏ adapter FCOS Torchvision.
+  Ngày 2026-12-04 đã nối target assignment, loss và decode/NMS qua `FCOSDetector`
+  trong `src/detectors/fcos.py`; registry `fcos` dùng model tự viết, trainer/evaluator chung.
+  Theo refactor đã duyệt, `models/fcos` chỉ chứa kiến trúc; loss/assignment ở
+  `training/fcos`, decode/postprocess ở `inference/fcos`, IoU/NMS/point geometry ở `ops`.
+  Base, registry và các adapter còn lại ở `detectors`; factory import từ `src.detectors`.
+  FCOS chuẩn hóa ảnh bằng `data/transform.py` rồi padding theo batch qua `data/collate.py`; không resize ảnh.
+  YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
+  ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
+- **RetinaNet (2026-12-07, nhánh `feat/retinanet-from-scratch`):** một thành viên phụ trách train RetinaNet
+  tự viết; là **baseline bổ sung** ngoài bốn kiến trúc của proposal (người dùng xác nhận 2026-12-07).
+  ResNet50/FPN chuyển sang `src/models/backbones/` dùng chung với FCOS (state_dict FCOS không đổi);
+  head ở `models/retinanet`, anchor/box coder ở `ops/anchors.py`, matcher/loss ở `training/retinanet`,
+  postprocess ở `inference/retinanet`, detector `retinanet` kế thừa `detectors/resnet_fpn.py` cùng FCOS.
+  Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
+  để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
+  `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`. Xem `docs/retinanet_usage.md`.
+
+- **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
+  one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo
+  neck và head. Xem [hướng dẫn](docs/yolo_usage.md) và [preset](configs/experiments/yolo26m.yaml).
+  Đã kiểm tra trên CPU với dữ liệu mẫu. Chưa xác minh cấu hình mới trên UA-DETRAC thật.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.
@@ -121,11 +166,11 @@ Video / camera
     -> Mô phỏng và đánh giá
 ```
 
-- Bắt đầu bằng một detector pretrained, chạy trên một video để kiểm tra pipeline.
+- Các đề xuất dùng detector dựng sẵn dưới đây đã được thay bằng quyết định tự triển khai cả bốn model (2026-12-03).
 - YOLO là ứng viên baseline ban đầu; ByteTrack là ứng viên cho tracking.
 - Sau khi baseline hoạt động, mở rộng benchmark sang các kiến trúc trong proposal.
-- Fine-tune từ pretrained weights là hướng khởi đầu được đề xuất; chưa có yêu cầu train từ đầu.
-- Python, PyTorch, OpenCV và Ultralytics là các công cụ đang được cân nhắc.
+- Tự triển khai model từ đầu; không coi việc tắt pretrained weights trên detector dựng sẵn là đáp ứng yêu cầu này.
+- Python, PyTorch và OpenCV là các công cụ nền tảng đang được cân nhắc; Ultralytics không phải triển khai model cuối.
 - SUMO cùng TraCI là một phương án mô phỏng điều khiển đèn; chưa được lựa chọn chính thức.
 - UA-DETRAC đã được chọn làm dataset chính (2026-11-22); xem `docs/HANDOFF.md`.
 
@@ -346,21 +391,28 @@ Không tự bịa giá trị hyperparameter đã được duyệt, thời gian c
 
 ## 9. Cách làm việc trong repository
 
+- **Quy trình Git:** Đọc [`CONTRIBUTING.md`](CONTRIBUTING.md) trước khi tạo branch, commit hoặc mở PR.
+  Tóm tắt: không commit trực tiếp lên `main` hoặc `dev`; tạo branch từ `dev` theo dạng
+  `feat/<kebab-description>` (hoặc `fix/`, `refactor/`, `docs/`), PR target `dev`,
+  commit theo `<commit_type>(<scope>): <message>`.
+- **Cấu trúc package:** `src` là top-level package (`tool.uv.package = false` trong `pyproject.toml`),
+  import tuyệt đối dạng `from src.detectors import build_detector` và chạy CLI bằng
+  `uv run python -m src.cli.<train|evaluate|benchmark|infer>`.
+- **Thêm model / biến thể mới:** đặt kiến trúc trong `src/models/`, detector kế thừa
+  `BaseDetectorAdapter` trong `src/detectors/`, gắn `@register_detector("<name>")`,
+  import trong `src/detectors/__init__.py` và thêm YAML trong `configs/experiments/`.
 - Ưu tiên code dễ đọc, các bước chạy rõ ràng và cấu hình có thể thay đổi.
 - Ưu tiên config và script phục vụ experiments có thể tái lập; giao diện demo chỉ
   triển khai khi có yêu cầu hoặc cần thiết để kiểm tra kết quả.
-- Khi cần các tài liệu nghiên cứu riêng, có thể dùng `docs/literature_review.md`,
-  `docs/experiments.md` và `docs/paper_outline.md` cho khảo sát, kế hoạch thực nghiệm
-  và lập luận paper. Đây là đường dẫn gợi ý, chưa phải các file đã tồn tại.
-- Khi pipeline phát triển, giữ detection, tracking, counting, evaluation và control
-  thành các phần có thể kiểm tra độc lập; chưa cần dựng sẵn framework phức tạp.
+- Khi cần các tài liệu nghiên cứu riêng, dùng [`docs/architecture_and_plan.md`](docs/architecture_and_plan.md)
+  cùng `docs/literature_review.md`, `docs/experiments.md` và `docs/paper_outline.md` khi triển khai.
+- Giữ detection, tracking, counting, evaluation và control thành các phần độc lập có thể kiểm thử riêng.
 - Không hard-code đường dẫn tuyệt đối theo máy cá nhân.
-- Khi thêm dependencies, ghi vào file quản lý môi trường và bổ sung hướng dẫn chạy
-  tương ứng trong `README.md`.
+- Khi thêm dependencies, ghi vào `pyproject.toml` (và cập nhật `README.md`).
 - Không đưa dataset, video dung lượng lớn, weights hoặc output thí nghiệm vào Git
   theo mặc định. Khi thêm các tài nguyên này, dùng `.gitignore` và ghi cách lấy chúng.
-- Chạy kiểm tra phù hợp với thay đổi. Báo rõ điều đã kiểm tra và giới hạn do thiếu
-  dữ liệu, dependencies hoặc phần cứng; không báo đã train/test nếu chưa chạy.
+- Chạy kiểm tra phù hợp với thay đổi (`ruff check src tests` và `pytest`). Báo rõ điều đã kiểm tra
+  và giới hạn do thiếu dữ liệu, dependencies hoặc phần cứng; không báo đã train/test nếu chưa chạy.
 - Khi người dùng chốt một lựa chọn kỹ thuật, cập nhật tài liệu liên quan để agent
   sau không tiếp tục coi lựa chọn đó là chưa quyết định.
 
