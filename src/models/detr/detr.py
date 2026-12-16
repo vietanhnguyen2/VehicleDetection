@@ -35,14 +35,16 @@ def sine_position_embedding(valid_pixels: Tensor, hidden_dim: int) -> Tensor:
 
 
 class DETR(nn.Module):
-    """Return class logits and normalized cxcywh boxes for learned object queries."""
+    """Return class logits and normalized cxcywh boxes for learned object queries.
+
+    Backbone freezing (stages and BatchNorm) is a training choice handled by the detector.
+    """
 
     def __init__(
         self,
         num_classes: int,
         *,
         pretrained_backbone: bool = False,
-        trainable_backbone_layers: int = 3,
         dilate_last_stage: bool = False,
         num_queries: int = 100,
         hidden_dim: int = 256,
@@ -64,12 +66,6 @@ class DETR(nn.Module):
         self.backbone = ResNet50(
             pretrained=pretrained_backbone, dilate_last_stage=dilate_last_stage,
         )
-        stages = ("layer4", "layer3", "layer2", "layer1", "conv1")
-        for name in stages[trainable_backbone_layers:]:
-            getattr(self.backbone, name).requires_grad_(False)
-        for layer in self.backbone.modules():
-            if isinstance(layer, nn.BatchNorm2d):
-                layer.requires_grad_(False)
         self.input_projection = nn.Conv2d(2048, hidden_dim, kernel_size=1)
         self.queries = nn.Embedding(num_queries, hidden_dim)
         self.encoder = nn.ModuleList(
@@ -91,14 +87,6 @@ class DETR(nn.Module):
             nn.Linear(hidden_dim, hidden_dim), nn.ReLU(),
             nn.Linear(hidden_dim, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 4),
         )
-        self.train()
-
-    def train(self, mode: bool = True) -> DETR:
-        super().train(mode)
-        for layer in self.backbone.modules():
-            if isinstance(layer, nn.BatchNorm2d):
-                layer.eval()
-        return self
 
     def _predict(self, queries: Tensor) -> DETRPrediction:
         queries = self.decoder_norm(queries)

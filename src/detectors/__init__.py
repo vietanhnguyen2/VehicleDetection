@@ -14,11 +14,13 @@ with `@register_detector("<name>")`, and import its module here.
 """
 
 from src.detectors.base import BaseDetectorAdapter
-from src.detectors.detr import DETRAdapter, DETRDetector
+from src.detectors.detr import DETRDetector
+from src.detectors.detr_hf import DETRAdapter
 from src.detectors.dummy import DummyDetectorAdapter
 from src.detectors.faster_rcnn import FasterRCNNAdapter
 from src.detectors.fcos import FCOSDetector
 from src.detectors.registry import MODEL_REGISTRY, ModelRegistry, build_detector, register_detector
+from src.detectors.resnet_backbone import ResNetBackboneDetector
 from src.detectors.resnet_fpn import ResNetFPNDetector
 from src.detectors.retinanet import RetinaNetDetector
 from src.detectors.torchvision_base import TorchvisionDetectionAdapter
@@ -34,6 +36,7 @@ __all__ = [
     "FasterRCNNAdapter",
     "MODEL_REGISTRY",
     "ModelRegistry",
+    "ResNetBackboneDetector",
     "ResNetFPNDetector",
     "RetinaNetDetector",
     "TorchvisionDetectionAdapter",
