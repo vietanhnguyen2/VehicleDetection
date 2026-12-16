@@ -87,6 +87,11 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 (Faster R-CNN — tích hợp cấu hình đã train)
+
+- Variant `resnet50_fpn_local` dùng chung ResNet-50 và chính sách freeze của FCOS, RetinaNet. Registry và benchmark nhận checkpoint Faster R-CNN từ hai lượt ImageNet V1.
+- Với best checkpoint theo validation, UA-DETRAC đạt 45,00% mAP COCO trên 5.625 ảnh test lấy stride 10. SOICT đạt 58,55% trên 681 ảnh test. Đường dẫn chạy lại nằm trong README.
+
 ### 2026-12-13 (benchmark mô hình đã train)
 - Người dùng đặt kết quả train FCOS/RetinaNet (UA-DETRAC và SOICT) trong `result/` (không commit) và cần bảng mAP@0.5, số tham số, thời gian suy luận trung bình mỗi ảnh (kèm p50/p99, FPS) cho mọi mô hình, chạy trên Kaggle.
 - Thêm `src/evaluation/model_benchmark.py` và CLI `src/cli/compare.py`: tìm run theo `resolved_config.json` + `checkpoints/best_weights.pth`, đánh giá batch size 1 và đo giờ từng ảnh trong cùng lượt; GFLOPs, peak VRAM; mỗi lần một mô hình, lỗi OOM của một mô hình không dừng các mô hình khác.

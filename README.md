@@ -85,6 +85,19 @@ uv export --locked --group train --no-dev --no-hashes --no-emit-project --output
 Không chỉnh tay `requirements.txt`. Trên Kaggle đã có PyTorch CUDA, kiểm tra môi
 trường hiện có trước khi cài lại stack train.
 
+## Fine-tune Faster R-CNN trên Kaggle
+
+| Notebook | Kaggle Input | Stride train/val/test | Số bước tối đa | Validation và checkpoint |
+| --- | --- | --- | --- | --- |
+| [UA-DETRAC](notebooks/train_faster_rcnn_ua_detrac_kaggle.ipynb) | `bratjay/ua-detrac-orig` | 5/10/10 | 36.000 | Mỗi 3.000 bước |
+| [SOICT](notebooks/train_faster_rcnn_soict_kaggle.ipynb) | `phamduccuong05/soict-hackathon-coco` | 1/1/1 | 24.000 | Mỗi 2.000 bước |
+
+Variant `resnet50_fpn_local` dùng ResNet-50 ImageNet V1. Stem, `layer1` và BatchNorm được freeze. FPN, RPN và RoI head học từ khởi tạo ngẫu nhiên.
+
+Gắn đúng dataset, bật GPU và Internet để nạp backbone. Chọn `smoke_test=True` để kiểm tra 10 bước. Khi benchmark, dùng `resolved_config.json` và `checkpoints/best_weights.pth` của cùng phiên. [Hướng dẫn benchmark](docs/benchmark_usage.md)
+
+Tạo lại notebook bằng `uv run python scripts/build_kaggle_notebook.py --model faster_rcnn_ua_detrac` hoặc `--model faster_rcnn_soict`.
+
 ## Chạy nhanh khung đa mô hình
 
 ### 1. Smoke test toàn bộ pipeline (không cần tải dataset hay weights)

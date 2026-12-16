@@ -3,6 +3,8 @@
 Usage:
     uv run python scripts/build_kaggle_notebook.py --model fcos
     uv run python scripts/build_kaggle_notebook.py --model retinanet
+    uv run python scripts/build_kaggle_notebook.py --model faster_rcnn_ua_detrac
+    uv run python scripts/build_kaggle_notebook.py --model faster_rcnn_soict
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
@@ -34,6 +36,13 @@ class NotebookSpec:
     soict_config: str
     experiment_id: str
     notebook_name: str
+    dataset: str = "ua_detrac"
+    run_name: str | None = None
+    max_iterations: int = 15000
+    validation_interval: int = 1500
+    train_stride: int = 10
+    test_stride: int = 10
+    warmup_iters: int = 500
 
     @property
     def config_assets(self) -> tuple[str, ...]:
@@ -56,6 +65,33 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/retinanet_r50_fpn_soict.yaml",
         experiment_id="exp05_retinanet_r50_fpn",
         notebook_name="train_retinanet_kaggle.ipynb",
+    ),
+    "faster_rcnn_ua_detrac": NotebookSpec(
+        model="faster_rcnn",
+        display_name="Faster R-CNN",
+        ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml",
+        soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
+        experiment_id="faster_rcnn_r50_fpn_imagenet_ua_detrac",
+        notebook_name="train_faster_rcnn_ua_detrac_kaggle.ipynb",
+        run_name="faster_rcnn_r50_fpn_imagenet_ua_detrac_kaggle",
+        max_iterations=36000,
+        validation_interval=3000,
+        train_stride=5,
+        warmup_iters=1000,
+    ),
+    "faster_rcnn_soict": NotebookSpec(
+        model="faster_rcnn",
+        display_name="Faster R-CNN",
+        ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml",
+        soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
+        experiment_id="faster_rcnn_r50_fpn_imagenet_soict",
+        notebook_name="train_faster_rcnn_soict_kaggle.ipynb",
+        dataset="soict",
+        run_name="faster_rcnn_r50_fpn_imagenet_soict_kaggle",
+        max_iterations=24000,
+        validation_interval=2000,
+        train_stride=1,
+        test_stride=1,
     ),
 }
 
@@ -258,26 +294,25 @@ print(
 def build_default_settings(spec: NotebookSpec) -> dict:
     """Default Kaggle run settings shared by every local detector notebook."""
     return {
-        "dataset": "ua_detrac",  # "ua_detrac" or "soict"
+        "dataset": spec.dataset,
         "data_root": "/kaggle/input/datasets/bratjay/ua-detrac-orig",
         "soict_data_root": "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco",
         "output_dir": f"/kaggle/working/outputs/{spec.experiment_id}",
-        "run_name": f"{spec.experiment_id.split('_', 1)[1]}_kaggle",
+        "run_name": spec.run_name or f"{spec.experiment_id.split('_', 1)[1]}_kaggle",
         "smoke_test": False,
         "resume": None,
         "device": "auto",
         "seed": 42,
-        # Iteration-based schedule (15,000 iters ≈ 8.9 epochs at train_stride=10, batch_size=4)
-        "max_iterations": 15000,
-        "validation_interval": 1500,
-        "checkpoint_interval": 1500,
+        "max_iterations": spec.max_iterations,
+        "validation_interval": spec.validation_interval,
+        "checkpoint_interval": spec.validation_interval,
         "log_interval": 50,
         "timing_iters": 50,
         # Dataset & DataLoader (num_workers=0 required for in-memory embedded modules)
-        "train_stride": 10,
-        "val_stride": 10,
-        "test_stride": 10,
-        "mask_ignored_on_train": True,
+        "train_stride": spec.train_stride,
+        "val_stride": 10 if spec.dataset == "ua_detrac" else 1,
+        "test_stride": spec.test_stride,
+        "mask_ignored_on_train": spec.dataset == "ua_detrac",
         "train_batch_size": 4,
         "eval_batch_size": 4,
         "num_workers": 0,
@@ -286,7 +321,7 @@ def build_default_settings(spec: NotebookSpec) -> dict:
         "trainable_backbone_layers": 3,
         "freeze_backbone_bn": True,
         "lr": 0.005,
-        "warmup_iters": 500,
+        "warmup_iters": spec.warmup_iters,
         "amp_enabled": True,
         "early_stopping_patience": 5,
         # Train-only augmentation
@@ -980,6 +1015,42 @@ def build_notebook(
             _cell(ARTIFACTS_SOURCE, "artifacts"),
         ]
     )
+
+    if spec.model == "faster_rcnn":
+        title, input_ref = (
+            ("UA-DETRAC", "bratjay/ua-detrac-orig")
+            if spec.dataset == "ua_detrac"
+            else ("SOICT", "phamduccuong05/soict-hackathon-coco")
+        )
+        settings = build_default_settings(spec)
+        descriptions = {
+            "intro": f"""
+                # VehicleDetection — Faster R-CNN tự viết trên {title}
+
+                Gắn dataset **{input_ref}** vào Kaggle Input. Chọn GPU và bật Internet
+                để tải checkpoint ImageNet V1 cho backbone ResNet-50.
+
+                Chạy **Save & Run** để train, đối chiếu best và final weights trên
+                validation, rồi chấm best weights trên test chính thức.
+            """,
+            "settings_intro": f"""
+                ## Cấu hình thí nghiệm
+
+                Train tối đa **{spec.max_iterations:,}** bước. Validation và lưu
+                checkpoint mỗi **{spec.validation_interval:,}** bước.
+                Stride train, val, test là **{spec.train_stride}/{settings['val_stride']}/{spec.test_stride}**.
+
+                Fine-tune ba stage cuối của ResNet-50 ImageNet V1. Stem, layer1
+                và BatchNorm được freeze. FPN, RPN và RoI head khởi tạo ngẫu nhiên.
+                Dùng SETTINGS["resume"] để tiếp tục từ last_checkpoint.pth của cùng recipe.
+                Đặt SETTINGS["smoke_test"] = True để chạy thử 10 bước.
+            """,
+            "preflight_intro": "## Preflight và xem ảnh mẫu train",
+        }
+        for index, cell in enumerate(cells):
+            role = cell["metadata"]["vd_role"]
+            if role in descriptions:
+                cells[index] = _cell(descriptions[role], role, markdown=True)
 
     notebook = {
         "nbformat": 4,
