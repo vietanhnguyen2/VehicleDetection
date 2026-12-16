@@ -87,6 +87,13 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-16 11:50 (+07:00) — Viết lại `README.md` bằng tiếng Anh trên `dev` (sau PR #22 Faster R-CNN)
+- **Việc đã làm & lý do:** Đồng bộ `dev` lên `e338d66` (gồm PR #22 Faster R-CNN tự viết từ đầu), viết lại toàn bộ `README.md` sang tiếng Anh theo đúng thứ tự người dùng duyệt: **Problem Statement → Proposed Solution → Datasets & Evaluation Protocol (UA-DETRAC, SOICT v1 seen-camera & `SOICT_HACKATHON_DATA_ver2` unseen-camera) → Models (đủ cả 5 detector tự viết từ đầu: Faster R-CNN, FCOS, RetinaNet, DETR, YOLO26m + reference adapters) → Results (khung bảng chuẩn đánh dấu `TBD` chờ số liệu thực nghiệm) → How to Run (5 notebook Kaggle độc lập, benchmark notebook, local CLI, Web GUI demo, tests & docs)**.
+- **File đã sửa:** `README.md`, `docs/HANDOFF.md`.
+- **Kiểm tra đã chạy:** Kiểm tra tự động toàn bộ 40 liên kết nội bộ trong `README.md` (0 broken links) và `git diff --check` pass. Chưa chạy lại `pytest` cho commit tài liệu này.
+- **Quyết định đã chốt / Còn mở:** Commit và push thẳng lên `dev` theo yêu cầu người dùng; bảng kết quả thực nghiệm (mAP/AP50/AP_S/FPS/Latency) sẽ được điền vào mục 5 (`Results`) khi người dùng gửi bảng tổng hợp từ Kaggle.
+- **Việc tiếp theo:** Kiểm tra notebook `train_faster_rcnn_kaggle.ipynb` cho `SOICT_HACKATHON_DATA_ver2`, chạy các lượt benchmark/chẩn đoán leakage trên Kaggle, rồi điền bảng số liệu thực nghiệm thật vào `README.md` và `DL-bc/main.tex`.
+
 ### 2026-12-16 (Faster R-CNN vào codebase, nhánh `refactor/faster-rcnn-convention`)
 - Người dùng yêu cầu chuyển Faster R-CNN tự viết (code chưa commit của người phụ trách) vào codebase theo convention FCOS/RetinaNet/DETR.
 - Kiến trúc ở `models/faster_rcnn/` (`FasterRCNN`, `RPNHead`, `RoIHead`); matching/sampling/loss ở `training/faster_rcnn/`; proposal và postprocess ở `inference/faster_rcnn/`; anchor/box coder dùng `ops/anchors.py` của RetinaNet; `clip_boxes_to_image`/`usable_boxes` vào `ops/boxes.py`. ResNet50 dùng chung thêm `norm_layer` và `return_c2` (state_dict FCOS/RetinaNet/DETR không đổi).
