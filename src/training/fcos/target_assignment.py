@@ -14,14 +14,33 @@ class TargetAssigner:
     strides = (8, 16, 32, 64, 128)
     regression_ranges = ((0, 64), (64, 128), (128, 256), (256, 512), (512, float("inf")))
 
-    def __init__(self, num_classes: int, center_sampling_radius: float = 0.0) -> None:
-        """Set the class count and optional center sampling radius."""
+    def __init__(
+        self,
+        num_classes: int,
+        center_sampling_radius: float = 0.0,
+        *,
+        level_names: tuple[str, ...] = ("p3", "p4", "p5", "p6", "p7"),
+        strides: tuple[int, ...] = (8, 16, 32, 64, 128),
+        regression_ranges: tuple[tuple[float, float], ...] = (
+            (0, 64),
+            (64, 128),
+            (128, 256),
+            (256, 512),
+            (512, float("inf")),
+        ),
+    ) -> None:
+        """Set the class count, pyramid geometry and optional center sampling radius."""
         if num_classes <= 0:
             raise ValueError("num_classes must be positive")
         if not math.isfinite(center_sampling_radius) or center_sampling_radius < 0:
             raise ValueError("center_sampling_radius must be finite and nonnegative")
+        if not (len(level_names) == len(strides) == len(regression_ranges)) or not level_names:
+            raise ValueError("level_names, strides and regression_ranges must match and be non-empty")
         self.num_classes = num_classes
         self.center_sampling_radius = center_sampling_radius
+        self.level_names = tuple(level_names)
+        self.strides = tuple(strides)
+        self.regression_ranges = tuple(regression_ranges)
 
     @torch.no_grad()
     def __call__(self, features, targets, image_sizes):

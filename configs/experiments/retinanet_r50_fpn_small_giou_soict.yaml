@@ -1,0 +1,120 @@
+# Small-Object Improvement 2 (SOICT): From-scratch RetinaNet with smaller anchors [16..256] + GIoU box loss.
+# Zero inference latency / VRAM overhead vs retinanet_r50_fpn_soict.yaml (override data.root for SOICT_HACKATHON_DATA_ver2).
+experiment_id: exp05_retinanet_r50_fpn_small_giou_soict
+run_name: retinanet_r50_fpn_small_giou_soict
+seed: 42
+device: auto
+output_dir: outputs/exp05_retinanet_r50_fpn_small_giou_soict
+tags:
+  - improved
+  - small-object
+  - one-stage
+  - anchor-based
+  - retinanet
+  - giou
+  - soict
+
+model:
+  architecture: retinanet
+  variant: resnet50_fpn
+  num_classes: 4
+  class_names: [car, motorbike, tourist bus, truck]
+  pretrained: false
+  pretrained_backbone: true
+  trainable_backbone_layers: 3
+  input_size: [720, 1280]
+  min_size: 720
+  max_size: 1280
+  score_thresh: 0.05
+  nms_thresh: 0.5
+  detections_per_img: 100
+  extra:
+    # Shifted down one octave to match small distant motorbikes (<32px) on P3.
+    anchor_base_sizes: [16, 32, 64, 128, 256]
+    anchor_scales_per_octave: 3
+    anchor_aspect_ratios: [0.5, 1.0, 2.0]
+    box_coder_weights: [1.0, 1.0, 1.0, 1.0]
+    fg_iou_thresh: 0.5
+    bg_iou_thresh: 0.4
+    allow_low_quality_matches: true
+    prior_probability: 0.01
+    focal_alpha: 0.25
+    focal_gamma: 2.0
+    box_loss: giou
+    smooth_l1_beta: 0.1111
+    topk_candidates: 1000
+    min_box_size: 0.0
+    freeze_backbone_bn: true
+
+data:
+  dataset: soict
+  root: SOICT_Hackathon_Data
+  split_config: ""
+  train_stride: 1
+  val_stride: 1
+  test_stride: 1
+  mask_ignored_on_train: false
+  augment_enabled: true
+  horizontal_flip_prob: 0.5
+  color_jitter_prob: 0.8
+  brightness: 0.2
+  contrast: 0.2
+  saturation: 0.2
+  blur_prob: 0.0
+  grayscale_prob: 0.0
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 4
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 15000
+  amp_enabled: true
+  validation_interval: 1500
+  optimizer:
+    name: sgd
+    lr: 0.005
+    momentum: 0.9
+    weight_decay: 0.0001
+    grad_clip_norm: 10.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 500
+    warmup_factor: 0.01
+    decay_start_fraction: 0.6
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 1500
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    plot_file: training_curves.png
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: false
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [720, 1280]
+  include_postprocess: true

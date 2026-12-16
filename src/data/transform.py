@@ -245,3 +245,150 @@ class RandomGrayscale:
             # Keep channels writable for later ignore masking.
             image = rgb_to_grayscale(image, num_output_channels=3).contiguous()
         return image if target is None else (image, target)
+
+
+class RandomScaleCrop:
+    """Randomly scale an image and crop or gray-pad back to its original size.
+
+    Zoom-out (< 1.0) exposes detectors to smaller vehicle scales while zoom-in (> 1.0)
+    enlarges distant vehicles and improves generalization to unseen camera viewpoints.
+    Output shape stays (3, H, W) so training batch memory remains stable.
+    """
+
+    _PER_BOX_TENSOR_KEYS = (
+        "labels",
+        "area",
+        "iscrowd",
+        "boxes_xywh_original",
+        "track_ids",
+        "truncation_ratio",
+        "orientation",
+        "speed",
+        "trajectory_length",
+        "occlusion_ratio",
+    )
+    _PER_BOX_LIST_KEYS = ("occlusions", "occlusion_source")
+
+    def __init__(
+        self,
+        scale_range: Sequence[float] = (0.8, 1.25),
+        p: float = 0.5,
+        min_box_size: float = 2.0,
+        min_visibility: float = 0.2,
+        fill: float = 0.5,
+    ) -> None:
+        self.p = _validate_probability(p)
+        if (
+            len(scale_range) != 2
+            or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0
+                for v in scale_range
+            )
+            or scale_range[0] > scale_range[1]
+        ):
+            raise ValueError("scale_range must contain two positive finite numbers in order")
+        self.scale_range = (float(scale_range[0]), float(scale_range[1]))
+        self.min_box_size = float(min_box_size)
+        self.min_visibility = float(min_visibility)
+        self.fill = float(fill)
+
+    def __call__(self, image: Tensor, target: TargetDict | None = None):
+        if not _should_apply(self.p):
+            return image if target is None else (image, target)
+
+        orig_h, orig_w = int(image.shape[-2]), int(image.shape[-1])
+        low, high = self.scale_range
+        scale = low + (high - low) * float(torch.rand(()).item())
+        scaled_h = max(1, int(round(orig_h * scale)))
+        scaled_w = max(1, int(round(orig_w * scale)))
+
+        if (scaled_h, scaled_w) != (orig_h, orig_w):
+            resized = F.interpolate(
+                image[None],
+                size=(scaled_h, scaled_w),
+                mode="bilinear",
+                align_corners=False,
+            )[0]
+        else:
+            resized = image.clone()
+
+        # Crop axes larger than (orig_h, orig_w) and gray-pad axes smaller than (orig_h, orig_w).
+        canvas = torch.full((3, orig_h, orig_w), self.fill, dtype=resized.dtype, device=resized.device)
+        if scaled_h >= orig_h:
+            crop_y = int(torch.randint(0, scaled_h - orig_h + 1, ()).item())
+            paste_y = 0
+            copy_h = orig_h
+            shift_y = -float(crop_y)
+        else:
+            crop_y = 0
+            paste_y = int(torch.randint(0, orig_h - scaled_h + 1, ()).item())
+            copy_h = scaled_h
+            shift_y = float(paste_y)
+
+        if scaled_w >= orig_w:
+            crop_x = int(torch.randint(0, scaled_w - orig_w + 1, ()).item())
+            paste_x = 0
+            copy_w = orig_w
+            shift_x = -float(crop_x)
+        else:
+            crop_x = 0
+            paste_x = int(torch.randint(0, orig_w - scaled_w + 1, ()).item())
+            copy_w = scaled_w
+            shift_x = float(paste_x)
+
+        canvas[:, paste_y : paste_y + copy_h, paste_x : paste_x + copy_w] = resized[
+            :, crop_y : crop_y + copy_h, crop_x : crop_x + copy_w
+        ]
+        image = canvas.contiguous()
+
+        if target is None:
+            return image
+
+        target = dict(target)
+        scale_x = scaled_w / orig_w
+        scale_y = scaled_h / orig_h
+
+        if "boxes" in target:
+            old_boxes = target["boxes"]
+            num_old = len(old_boxes)
+            if num_old > 0:
+                scaled = old_boxes.clone().float()
+                scaled[:, 0::2] = scaled[:, 0::2] * scale_x + shift_x
+                scaled[:, 1::2] = scaled[:, 1::2] * scale_y + shift_y
+                orig_areas = (
+                    (scaled[:, 2] - scaled[:, 0]).clamp_min(0)
+                    * (scaled[:, 3] - scaled[:, 1]).clamp_min(0)
+                )
+                clipped = scaled.clone()
+                clipped[:, 0::2].clamp_(0.0, float(orig_w))
+                clipped[:, 1::2].clamp_(0.0, float(orig_h))
+                new_w = clipped[:, 2] - clipped[:, 0]
+                new_h = clipped[:, 3] - clipped[:, 1]
+                new_areas = new_w.clamp_min(0) * new_h.clamp_min(0)
+                visibility = new_areas / orig_areas.clamp_min(1e-6)
+                keep = (
+                    (new_w >= self.min_box_size)
+                    & (new_h >= self.min_box_size)
+                    & (visibility >= self.min_visibility)
+                )
+                target["boxes"] = clipped[keep].to(dtype=old_boxes.dtype)
+                kept_idx = keep.nonzero(as_tuple=True)[0].tolist()
+                for key in self._PER_BOX_TENSOR_KEYS:
+                    if key in target and isinstance(target[key], Tensor) and len(target[key]) == num_old:
+                        target[key] = target[key][keep]
+                if "area" in target and isinstance(target["area"], Tensor):
+                    target["area"] = new_areas[keep].to(dtype=target["area"].dtype)
+                for key in self._PER_BOX_LIST_KEYS:
+                    if key in target and isinstance(target[key], list) and len(target[key]) == num_old:
+                        target[key] = [target[key][i] for i in kept_idx]
+
+        if "ignored_regions" in target:
+            ign = target["ignored_regions"]
+            if len(ign) > 0:
+                ign_scaled = ign.clone().float()
+                ign_scaled[:, 0::2] = (ign_scaled[:, 0::2] * scale_x + shift_x).clamp(0.0, float(orig_w))
+                ign_scaled[:, 1::2] = (ign_scaled[:, 1::2] * scale_y + shift_y).clamp(0.0, float(orig_h))
+                ign_keep = (ign_scaled[:, 2] > ign_scaled[:, 0]) & (ign_scaled[:, 3] > ign_scaled[:, 1])
+                target["ignored_regions"] = ign_scaled[ign_keep].to(dtype=ign.dtype)
+
+        return image, target

@@ -31,14 +31,21 @@ class FCOSPostProcessor:
         pre_nms_topk=1000,
         max_detections=100,
         min_box_size=0.0,
+        *,
+        level_names=("p3", "p4", "p5", "p6", "p7"),
+        strides=(8, 16, 32, 64, 128),
     ):
-        """Set score filtering, NMS and detection limits."""
+        """Set score filtering, NMS, pyramid geometry and detection limits."""
         # Settings come from the experiment configuration.
         self.score_threshold = score_threshold
         self.nms_threshold = nms_threshold
         self.pre_nms_topk = pre_nms_topk
         self.max_detections = max_detections
         self.min_box_size = min_box_size
+        if not level_names or len(level_names) != len(strides):
+            raise ValueError("level_names and strides must be non-empty and match in length")
+        self.level_names = tuple(level_names)
+        self.strides = tuple(strides)
         if not 0 <= self.score_threshold <= 1 or not 0 <= self.nms_threshold <= 1:
             raise ValueError("score_threshold and nms_threshold must be in [0, 1]")
         if any(
@@ -75,7 +82,7 @@ class FCOSPostProcessor:
     def _validate_inputs(self, predictions, image_sizes, original_sizes):
         """Check batch sizes, image extents and every level's shapes/device."""
         classification, regression, centerness = predictions
-        first = classification["p3"]
+        first = classification[self.level_names[0]]
         if first.ndim != 4 or first.shape[1] < 1:
             raise ValueError("classification must have shape [B, C, H, W] with C > 0")
         batch_size, num_classes = first.shape[:2]

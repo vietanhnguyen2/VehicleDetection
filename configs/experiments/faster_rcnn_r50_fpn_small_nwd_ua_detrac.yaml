@@ -1,0 +1,112 @@
+# Small-Object Improvement 3 (UA-DETRAC): Local Faster R-CNN with small anchors, hybrid GIoU+NWD RoI box loss, and multi-scale scale-jitter augmentation.
+# Zero inference latency / VRAM overhead vs faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml.
+experiment_id: faster_rcnn_r50_fpn_small_nwd_ua_detrac
+run_name: faster_rcnn_r50_fpn_small_nwd_ua_detrac
+seed: 42
+device: auto
+output_dir: outputs/faster_rcnn_r50_fpn_small_nwd_ua_detrac
+tags:
+  - improved
+  - small-object
+  - two-stage
+  - anchor-based
+  - faster-rcnn
+  - nwd
+  - ua_detrac
+
+model:
+  architecture: faster_rcnn
+  variant: resnet50_fpn_local
+  num_classes: 4
+  class_names: [car, bus, van, others]
+  pretrained: false
+  pretrained_backbone: true
+  trainable_backbone_layers: 3
+  input_size: [540, 960]
+  min_size: 540
+  max_size: 960
+  score_thresh: 0.05
+  nms_thresh: 0.6
+  detections_per_img: 100
+  extra:
+    anchor_preset: small
+    freeze_backbone_bn: true
+    roi_box_loss: giou_nwd
+    nwd_weight: 0.5
+    nwd_constant: 12.8
+    roi_box_loss_weight: 2.0
+
+data:
+  dataset: ua_detrac
+  root: data/raw/UA-DETRAC
+  split_config: configs/ua_detrac_split.json
+  train_stride: 5
+  val_stride: 10
+  test_stride: 10
+  mask_ignored_on_train: true
+  augment_enabled: true
+  horizontal_flip_prob: 0.5
+  scale_jitter_prob: 0.5
+  scale_jitter_range: [0.8, 1.25]
+  color_jitter_prob: 0.8
+  brightness: 0.2
+  contrast: 0.2
+  saturation: 0.2
+  blur_prob: 0.0
+  grayscale_prob: 0.0
+
+loader:
+  train_batch_size: 4
+  eval_batch_size: 4
+  num_workers: 0
+  pin_memory: true
+  shuffle_train: true
+  drop_last_train: false
+  resumable: true
+
+training:
+  max_iterations: 36000
+  amp_enabled: true
+  validation_interval: 3000
+  optimizer:
+    name: sgd
+    lr: 0.005
+    momentum: 0.9
+    weight_decay: 0.0001
+    grad_clip_norm: 10.0
+  scheduler:
+    name: warmup_cosine
+    warmup_iters: 1000
+    warmup_factor: 0.01
+    decay_start_fraction: 0.6
+    min_lr_ratio: 0.05
+  early_stopping:
+    patience: 5
+    min_delta: 0.001
+    monitor: map
+  checkpoint:
+    enabled: true
+    dir_name: checkpoints
+    interval: 3000
+    save_best: true
+    save_final: true
+  logging:
+    log_interval: 50
+    history_file: training_history.jsonl
+    plot_file: training_curves.png
+    timing_file: training_timing.json
+    timing_iters: 50
+
+evaluation:
+  backend: auto
+  apply_ignore_regions: true
+  ignore_overlap_thresh: 0.5
+  compute_subgroups: true
+  max_detections: 100
+
+benchmark:
+  warmup_iters: 10
+  measure_iters: 50
+  batch_size: 1
+  input_size: [540, 960]
+  include_postprocess: true

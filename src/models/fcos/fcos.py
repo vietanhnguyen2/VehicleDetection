@@ -18,15 +18,23 @@ class FCOS(nn.Module):
         pretrained_backbone: bool = False,
         prior_probability: float = 0.01,
         progress: bool = True,
+        *,
+        use_p2: bool = False,
     ) -> None:
         """Build FCOS with optional ImageNet weights for the backbone only."""
         super().__init__()
-        self.backbone = ResNet50(pretrained=pretrained_backbone, progress=progress)
-        self.fpn = FPN()
+        self.use_p2 = bool(use_p2)
+        self.backbone = ResNet50(
+            pretrained=pretrained_backbone,
+            progress=progress,
+            return_c2=self.use_p2,
+        )
+        self.fpn = FPN(use_p2=self.use_p2)
         self.head = FCOSHead(
             num_classes=num_classes,
             in_channels=self.fpn.out_channels,
             prior_probability=prior_probability,
+            level_names=self.fpn.level_names,
         )
 
     def forward(

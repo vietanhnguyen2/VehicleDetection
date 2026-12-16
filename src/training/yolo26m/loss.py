@@ -2,6 +2,7 @@ import torch
 import torch.nn.functional as F
 
 from src.models.yolo26m.geometry import complete_iou, decode_boxes, make_points
+from src.ops.losses import nwd_loss_xyxy
 from src.training.yolo26m.target_assignment import assign_targets
 
 
@@ -18,19 +19,29 @@ def classification_loss(class_logits, target_scores):
     )
     return loss_sum / normalizer
 
-def box_overlap_loss(predicted_boxes, target_boxes, target_scores, foreground):
-    """Compute weighted CIoU loss for matched points only.
+def box_overlap_loss(
+    predicted_boxes, target_boxes, target_scores, foreground,
+    *, nwd_weight=0.0, nwd_constant=12.8,
+):
+    """Compute weighted CIoU (or hybrid CIoU + NWD) loss for matched points only.
 
     Boxes: [B, A, 4] in XYXY pixels. Scores: [B, A, C].
     Foreground: [B, A] boolean mask from target assignment.
     """
+    if not 0.0 <= nwd_weight <= 1.0:
+        raise ValueError("nwd_weight must be between 0 and 1")
     point_weights = target_scores.float().sum(dim=-1)
     normalizer = point_weights.sum().clamp_min(1.0)
 
     predicted = predicted_boxes[foreground]
     expected = target_boxes[foreground]
-    ciou = complete_iou(predicted, expected)
-    return ((1.0 - ciou) * point_weights[foreground]).sum() / normalizer
+    ciou_loss = 1.0 - complete_iou(predicted, expected)
+    if nwd_weight > 0.0:
+        nwd = nwd_loss_xyxy(predicted, expected, constant=nwd_constant)
+        box_err = (1.0 - float(nwd_weight)) * ciou_loss + float(nwd_weight) * nwd
+    else:
+        box_err = ciou_loss
+    return (box_err * point_weights[foreground]).sum() / normalizer
 
 def distance_loss(raw_boxes, points, point_strides, target_boxes,
                   target_scores, foreground, image_size):
@@ -54,7 +65,9 @@ def distance_loss(raw_boxes, points, point_strides, target_boxes,
     normalizer = point_weights.sum().clamp_min(1.0)
     return (errors * point_weights[foreground]).sum() / normalizer
 
-def branch_losses(prediction, targets, image_size, *, one_to_one):
+def branch_losses(
+    prediction, targets, image_size, *, one_to_one, nwd_weight=0.0, nwd_constant=12.8,
+):
     """Build targets and return the three loss terms for one branch."""
     raw_boxes = prediction["boxes"]
     class_logits = prediction["scores"].transpose(1, 2)
@@ -73,7 +86,10 @@ def branch_losses(prediction, targets, image_size, *, one_to_one):
     )
     return {
         "classification": classification_loss(class_logits, target_scores),
-        "box": box_overlap_loss(decoded_boxes, target_boxes, target_scores, foreground),
+        "box": box_overlap_loss(
+            decoded_boxes, target_boxes, target_scores, foreground,
+            nwd_weight=nwd_weight, nwd_constant=nwd_constant,
+        ),
         "distance": distance_loss(
             raw_boxes, points, point_strides, target_boxes,
             target_scores, foreground, image_size,
@@ -82,11 +98,18 @@ def branch_losses(prediction, targets, image_size, *, one_to_one):
 
 
 def yolo26m_loss(outputs, targets, image_size, *, box_gain, cls_gain,
-                 distance_gain, one_to_many_weight=0.8):
+                 distance_gain, one_to_many_weight=0.8,
+                 nwd_weight=0.0, nwd_constant=12.8):
     """Combine both branches and return the scalar loss plus its parts."""
     parts = {
-        "one2many": branch_losses(outputs["one2many"], targets, image_size, one_to_one=False),
-        "one2one": branch_losses(outputs["one2one"], targets, image_size, one_to_one=True),
+        "one2many": branch_losses(
+            outputs["one2many"], targets, image_size, one_to_one=False,
+            nwd_weight=nwd_weight, nwd_constant=nwd_constant,
+        ),
+        "one2one": branch_losses(
+            outputs["one2one"], targets, image_size, one_to_one=True,
+            nwd_weight=nwd_weight, nwd_constant=nwd_constant,
+        ),
     }
 
     def weighted_sum(terms):

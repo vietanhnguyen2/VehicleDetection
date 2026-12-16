@@ -27,6 +27,10 @@ EXPERIMENTS_DIR = Path(__file__).resolve().parent.parent / "configs" / "experime
         "detr_r50.yaml",
         "yolo11m.yaml",
         "yolo26m.yaml",
+        "fcos_r50_fpn_p2.yaml",
+        "retinanet_r50_fpn_small_giou.yaml",
+        "faster_rcnn_r50_fpn_small_nwd_ua_detrac.yaml",
+        "yolo26m_small_nwd.yaml",
     ],
 )
 def test_all_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:
@@ -50,6 +54,10 @@ def test_all_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path
         "retinanet_r50_fpn_soict.yaml",
         "detr_r50_soict.yaml",
         "yolo26m_soict.yaml",
+        "fcos_r50_fpn_p2_soict.yaml",
+        "retinanet_r50_fpn_small_giou_soict.yaml",
+        "faster_rcnn_r50_fpn_small_nwd_soict.yaml",
+        "yolo26m_small_nwd_soict.yaml",
     ],
 )
 def test_soict_experiment_presets_load_and_roundtrip(filename: str, tmp_path: Path) -> None:
