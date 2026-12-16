@@ -1,4 +1,4 @@
-"""Verification for the standalone Kaggle FCOS, RetinaNet and DETR training notebooks."""
+"""Verification for the standalone Kaggle FCOS, RetinaNet, DETR and Faster R-CNN training notebooks."""
 
 from __future__ import annotations
 
@@ -181,7 +181,27 @@ def test_detr_notebook_is_checked_in_with_detr_modules_configs_and_recipe() -> N
     assert "DETR From Scratch" in intro and "`20,000` iterations (≈ 11.9 epochs" in intro
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr"])
+def test_faster_rcnn_notebook_is_checked_in_with_its_modules_configs_and_schedule() -> None:
+    notebook = build_model_notebook(ROOT, model="faster_rcnn")
+    assert json.loads(NOTEBOOK_PATHS["faster_rcnn"].read_text(encoding="utf-8")) == notebook
+    assert {
+        "src.detectors.local.faster_rcnn",
+        "src.models.faster_rcnn.faster_rcnn",
+        "src.training.faster_rcnn.box_sampling",
+        "src.training.faster_rcnn.loss",
+        "src.inference.faster_rcnn.proposals",
+        "src.inference.faster_rcnn.postprocess",
+    }.issubset(notebook["metadata"]["vd_source_manifest"])
+    assert set(notebook["metadata"]["vd_config_sha256"]) == set(
+        NOTEBOOK_SPECS["faster_rcnn"].config_assets
+    )
+    settings = build_default_settings(NOTEBOOK_SPECS["faster_rcnn"])
+    assert settings["run_name"] == "faster_rcnn_r50_fpn_kaggle"
+    assert (settings["max_iterations"], settings["validation_interval"], settings["warmup_iters"],
+            settings["train_stride"], settings["lr"]) == (36000, 3000, 1000, 5, 0.005)
+
+
+@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "faster_rcnn"])
 def test_isolated_execution_without_checkout_trains_evaluates_and_infers(
     tmp_path: Path, model: str
 ) -> None:

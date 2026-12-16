@@ -4,6 +4,7 @@ Usage:
     uv run python scripts/build_kaggle_notebook.py --model fcos
     uv run python scripts/build_kaggle_notebook.py --model retinanet
     uv run python scripts/build_kaggle_notebook.py --model detr
+    uv run python scripts/build_kaggle_notebook.py --model faster_rcnn
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
@@ -59,6 +60,22 @@ NOTEBOOK_SPECS = {
         soict_config="configs/experiments/retinanet_r50_fpn_soict.yaml",
         experiment_id="exp05_retinanet_r50_fpn",
         notebook_name="train_retinanet_kaggle.ipynb",
+    ),
+    "faster_rcnn": NotebookSpec(
+        model="faster_rcnn",
+        display_name="Faster R-CNN",
+        ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml",
+        soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
+        experiment_id="exp01_faster_rcnn_r50_fpn",
+        notebook_name="train_faster_rcnn_kaggle.ipynb",
+        # Schedule and train stride from configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml.
+        settings_overrides=(
+            ("max_iterations", 36000),
+            ("validation_interval", 3000),
+            ("checkpoint_interval", 3000),
+            ("warmup_iters", 1000),
+            ("train_stride", 5),
+        ),
     ),
     "detr": NotebookSpec(
         model="detr",
