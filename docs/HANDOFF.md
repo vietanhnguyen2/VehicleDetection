@@ -85,6 +85,12 @@ Cấu trúc XML (đã kiểm tra trên `MVI_20011.xml`):
 
 ## Nhật ký
 
+### 2026-12-13 (benchmark mô hình đã train)
+- Người dùng đặt kết quả train FCOS/RetinaNet (UA-DETRAC và SOICT) trong `result/` (không commit) và cần bảng mAP@0.5, số tham số, thời gian suy luận trung bình mỗi ảnh (kèm p50/p99, FPS) cho mọi mô hình, chạy trên Kaggle.
+- Thêm `src/evaluation/model_benchmark.py` và CLI `src/cli/compare.py`: tìm run theo `resolved_config.json` + `checkpoints/best_weights.pth`, đánh giá batch size 1 và đo giờ từng ảnh trong cùng lượt; GFLOPs, peak VRAM; mỗi lần một mô hình, lỗi OOM của một mô hình không dừng các mô hình khác.
+- Thêm `scripts/build_kaggle_benchmark_notebook.py` → `notebooks/benchmark_models_kaggle.ipynb`; tách `LOADER_CORE_SOURCE` trong builder notebook train (nội dung notebook train không đổi ngoài manifest module mới). Hướng dẫn: `docs/benchmark_usage.md`.
+- Kiểm chứng tại local (CPU, không có dataset thật): chạy notebook bằng nbconvert với weight thật FCOS/RetinaNet SOICT trên ảnh giả 1280×720 — nạp weight strict OK, 36.25M/36.39M tham số; run UA-DETRAC báo lỗi đúng khi thiếu dataset. Chưa chạy trên GPU/dataset thật.
+
 ### 2026-12-07 (RetinaNet — triển khai và kiểm chứng CPU, chờ review)
 - Người dùng phụ trách train RetinaNet trên Kaggle (UA-DETRAC `bratjay/ua-detrac-orig` và SOICT `phamduccuong05/soict-hackathon-coco`), mỗi model một notebook, đổi dataset qua `SETTINGS`. Người dùng duyệt 4 quyết định: (1) chuyển ResNet50/FPN sang `src/models/backbones/`; (2) smooth L1 mặc định, đổi được sang L1/GIoU; (3) recipe train giữ y FCOS, anchor mặc định theo paper; (4) tổng quát builder notebook.
 - Người dùng xác nhận RetinaNet là baseline bổ sung, không thay kiến trúc nào trong proposal; yêu cầu chia commit theo chức năng, push và mở PR vào `dev`.

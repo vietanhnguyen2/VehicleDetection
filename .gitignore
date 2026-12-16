@@ -33,3 +33,6 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Kaggle training result zips (large, shared out of band)
+result/
