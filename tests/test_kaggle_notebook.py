@@ -1,4 +1,4 @@
-"""Verification for the standalone Kaggle FCOS and RetinaNet training notebooks."""
+"""Verification for the standalone Kaggle FCOS, RetinaNet and DETR training notebooks."""
 
 from __future__ import annotations
 
@@ -151,7 +151,37 @@ def test_retinanet_notebook_is_checked_in_and_differs_from_fcos_only_by_model() 
     }
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet"])
+def test_detr_notebook_is_checked_in_with_detr_modules_configs_and_recipe() -> None:
+    detr = build_model_notebook(ROOT, model="detr")
+    assert detr == build_model_notebook(ROOT, model="detr")
+    assert json.loads(NOTEBOOK_PATHS["detr"].read_text(encoding="utf-8")) == detr
+    assert {
+        "src.detectors.detr",
+        "src.detectors.detr_common",
+        "src.models.detr.detr",
+        "src.training.detr.matcher",
+        "src.training.detr.loss",
+        "src.inference.detr.postprocess",
+    }.issubset(detr["metadata"]["vd_source_manifest"])
+    assert set(detr["metadata"]["vd_config_sha256"]) == set(NOTEBOOK_SPECS["detr"].config_assets)
+
+    settings = build_default_settings(NOTEBOOK_SPECS["detr"])
+    assert settings["output_dir"] == "/kaggle/working/outputs/exp03_detr_r50"
+    assert settings["run_name"] == "detr_r50_kaggle"
+    model_specific = {"output_dir", "run_name", "max_iterations", "validation_interval",
+                      "checkpoint_interval", "lr"}
+    assert {k: settings[k] for k in model_specific - {"output_dir", "run_name"}} == {
+        "max_iterations": 20000, "validation_interval": 2000, "checkpoint_interval": 2000,
+        "lr": 0.0001,
+    }
+    assert {k: v for k, v in settings.items() if k not in model_specific} == {
+        k: v for k, v in SETTINGS.items() if k not in model_specific
+    }
+    intro = next(_cell_text(c) for c in detr["cells"] if "From Scratch" in _cell_text(c))
+    assert "DETR From Scratch" in intro and "`20,000` iterations (≈ 11.9 epochs" in intro
+
+
+@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr"])
 def test_isolated_execution_without_checkout_trains_evaluates_and_infers(
     tmp_path: Path, model: str
 ) -> None:

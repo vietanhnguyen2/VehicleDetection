@@ -3,6 +3,7 @@
 Usage:
     uv run python scripts/build_kaggle_notebook.py --model fcos
     uv run python scripts/build_kaggle_notebook.py --model retinanet
+    uv run python scripts/build_kaggle_notebook.py --model detr
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
@@ -34,6 +35,8 @@ class NotebookSpec:
     soict_config: str
     experiment_id: str
     notebook_name: str
+    # Model-specific SETTINGS defaults (e.g. optimizer LR and schedule from the model's YAML).
+    settings_overrides: tuple[tuple[str, object], ...] = ()
 
     @property
     def config_assets(self) -> tuple[str, ...]:
@@ -57,7 +60,26 @@ NOTEBOOK_SPECS = {
         experiment_id="exp05_retinanet_r50_fpn",
         notebook_name="train_retinanet_kaggle.ipynb",
     ),
+    "detr": NotebookSpec(
+        model="detr",
+        display_name="DETR",
+        ua_detrac_config="configs/experiments/detr_r50.yaml",
+        soict_config="configs/experiments/detr_r50_soict.yaml",
+        experiment_id="exp03_detr_r50",
+        notebook_name="train_detr_kaggle.ipynb",
+        # AdamW LR and schedule from configs/experiments/detr_r50.yaml.
+        settings_overrides=(
+            ("max_iterations", 20000),
+            ("validation_interval", 2000),
+            ("checkpoint_interval", 2000),
+            ("lr", 0.0001),
+        ),
+    ),
 }
+
+# Epoch estimate quoted in the notebook text: 15,000 iterations ≈ 8.9 epochs
+# at train_stride=10 and train_batch_size=4.
+EPOCHS_PER_ITERATION = 8.9 / 15000
 
 DEPENDENCY_SOURCE = r'''
 # Keep Kaggle's preinstalled CUDA torch/torchvision stack untouched.
@@ -256,8 +278,8 @@ print(
 
 
 def build_default_settings(spec: NotebookSpec) -> dict:
-    """Default Kaggle run settings shared by every local detector notebook."""
-    return {
+    """Default Kaggle run settings, with the model's own overrides applied last."""
+    settings = {
         "dataset": "ua_detrac",  # "ua_detrac" or "soict"
         "data_root": "/kaggle/input/datasets/bratjay/ua-detrac-orig",
         "soict_data_root": "/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco",
@@ -303,6 +325,8 @@ def build_default_settings(spec: NotebookSpec) -> dict:
         "infer_score_thresh": 0.30,
         "num_visual_samples": 4,
     }
+    settings.update(dict(spec.settings_overrides))
+    return settings
 
 
 
@@ -823,11 +847,14 @@ def collect_configs(project_root: Path, spec: NotebookSpec) -> dict[str, str]:
 
 def _specialize(source: str, spec: NotebookSpec) -> str:
     """Point shared cell templates at the model's config files and display name."""
+    max_iterations = int(build_default_settings(spec)["max_iterations"])
     return (
         source.replace("__UA_DETRAC_CONFIG__", spec.ua_detrac_config)
         .replace("__SOICT_CONFIG__", spec.soict_config)
         .replace("__SPLIT_CONFIG__", SPLIT_CONFIG_ASSET)
         .replace("__MODEL_NAME__", spec.display_name)
+        .replace("__MAX_ITERATIONS__", f"{max_iterations:,}")
+        .replace("__APPROX_EPOCHS__", f"{max_iterations * EPOCHS_PER_ITERATION:.1f}")
     )
 
 
@@ -877,10 +904,10 @@ def build_notebook(
             ### Cách chạy trên Kaggle
             1. Add dataset **UA-DETRAC** (`bratjay/ua-detrac-orig`) vào **Input** (mặc định `SETTINGS["data_root"] = "/kaggle/input/datasets/bratjay/ua-detrac-orig"`).
             2. Chọn **Accelerator → GPU** (T4 / P100) và bật **Internet** (để tải ImageNet V1 cho backbone ResNet50 tự viết và cài `pycocotools` nếu thiếu).
-            3. Chạy **Run All** (khuyên đặt `SETTINGS["smoke_test"] = True` cho lần thử đầu 10 iterations trước khi chạy full `15,000` iterations).
+            3. Chạy **Run All** (khuyên đặt `SETTINGS["smoke_test"] = True` cho lần thử đầu 10 iterations trước khi chạy full `__MAX_ITERATIONS__` iterations).
 
             ### Luồng huấn luyện & đánh giá
-            - **Huấn luyện theo iteration (`global_step`):** mặc định `15,000` iterations (≈ 8.9 epochs ở `train_stride=10`, `train_batch_size=4`), khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn).
+            - **Huấn luyện theo iteration (`global_step`):** mặc định `__MAX_ITERATIONS__` iterations (≈ __APPROX_EPOCHS__ epochs ở `train_stride=10`, `train_batch_size=4`), khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn).
             - **Eval trong quá trình train:** tự động chạy `DetectionEvaluator` (COCOeval + lọc ignore D6 + subgroups kích thước/che khuất D4–D5, có log tiến độ theo batch) mỗi `1,500` iterations và tại iteration cuối.
             - **Lưu trọng số tự động** trong `<output_dir>/checkpoints/`:
               - `best_weights.pth` — trọng số tốt nhất theo `val mAP@[0.50:0.95]`
@@ -932,7 +959,7 @@ def build_notebook(
                 - `dataset`: chọn `"ua_detrac"` hoặc `"soict"` (SOICT Hackathon 2024 Roboflow COCO).
                 - `data_root`: đường dẫn dataset UA-DETRAC trên Kaggle (mặc định `/kaggle/input/datasets/bratjay/ua-detrac-orig`).
                 - `soict_data_root`: đường dẫn dataset SOICT trên Kaggle (mặc định `/kaggle/input/datasets/phamduccuong05/soict-hackathon-coco`; khi đổi `dataset` sang `"soict"`, notebook tự dùng đường dẫn này và bạn nhớ đổi `train_stride`/`val_stride`/`test_stride` thành `1`).
-                - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài `15,000` iterations.
+                - `smoke_test`: đổi thành `True` để chạy thử nhanh 10 iterations (eval tại iter 5 & 10) kiểm tra luồng trước khi train dài `__MAX_ITERATIONS__` iterations.
                 - `num_workers`: giữ `0` để tương thích với module nhúng trong bộ nhớ và bảo đảm resume RNG chính xác.
                 - `pretrained_backbone`: mặc định `True` (nạp ImageNet V1 cho backbone ResNet50 tự viết; đặt `False` nếu muốn train backbone từ khởi tạo ngẫu nhiên).
                 - `trainable_backbone_layers`: mặc định `3` (đóng băng `conv1`, `bn1`, `layer1`; chỉ train `layer2`, `layer3`, `layer4`).
