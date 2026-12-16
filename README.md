@@ -29,7 +29,7 @@ VehicleDetection/
 │       ├── faster_rcnn_r50_fpn.yaml
 │       ├── fcos_r50_fpn.yaml
 │       ├── detr_r50.yaml
-│       └── yolo11m.yaml
+│       └── yolo26m.yaml
 ├── docs/                            # Tài liệu nghiên cứu, EDA, lộ trình, handoff
 ├── notebooks/                       # Notebook EDA (lưu không kèm output)
 ├── scripts/                         # Script tải, audit và vẽ box UA-DETRAC
