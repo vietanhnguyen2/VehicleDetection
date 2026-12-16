@@ -1,4 +1,4 @@
-"""Verification for the standalone Kaggle FCOS, RetinaNet, DETR, and YOLO26m training notebooks."""
+"""Verification for the standalone Kaggle FCOS, RetinaNet, DETR, YOLO26m and Faster R-CNN training notebooks."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _cell_text(cell: dict) -> str:
     return "".join(cell["source"])
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m"])
+@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m", "faster_rcnn"])
 def test_builder_is_deterministic_valid_and_matches_checked_in_notebook(model: str) -> None:
     first = build_model_notebook(ROOT, model=model)
     second = build_model_notebook(ROOT, model=model)
@@ -197,6 +197,26 @@ def test_detr_notebook_is_checked_in_with_detr_modules_configs_and_recipe() -> N
     assert "DETR From Scratch" in intro and "`20,000` iterations (≈ 11.9 epochs" in intro
 
 
+def test_faster_rcnn_notebook_is_checked_in_with_its_modules_configs_and_schedule() -> None:
+    notebook = build_model_notebook(ROOT, model="faster_rcnn")
+    assert json.loads(NOTEBOOK_PATHS["faster_rcnn"].read_text(encoding="utf-8")) == notebook
+    assert {
+        "src.detectors.local.faster_rcnn",
+        "src.models.faster_rcnn.faster_rcnn",
+        "src.training.faster_rcnn.box_sampling",
+        "src.training.faster_rcnn.loss",
+        "src.inference.faster_rcnn.proposals",
+        "src.inference.faster_rcnn.postprocess",
+    }.issubset(notebook["metadata"]["vd_source_manifest"])
+    assert set(notebook["metadata"]["vd_config_sha256"]) == set(
+        NOTEBOOK_SPECS["faster_rcnn"].config_assets
+    )
+    settings = build_default_settings(NOTEBOOK_SPECS["faster_rcnn"])
+    assert settings["lr"] == 0.005
+    for key in ("max_iterations", "validation_interval", "checkpoint_interval", "warmup_iters"):
+        assert settings[key] is None
+
+
 def test_yolo26m_notebook_is_checked_in_and_embeds_yolo_setup() -> None:
     yolo = build_model_notebook(ROOT, model="yolo26m")
     assert json.loads(NOTEBOOK_PATHS["yolo26m"].read_text(encoding="utf-8")) == yolo
@@ -275,6 +295,7 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
         ("retinanet", "exp05_retinanet_r50_fpn_soict", "sgd", 15000, 1500, 1500, 5),
         ("detr", "exp03_detr_r50_soict", "adamw", 20000, 2000, 2000, 5),
         ("yolo26m", "yolo26m_soict_coco_backbone", "musgd", 24000, 2000, 2000, 10),
+        ("faster_rcnn", "faster_rcnn_r50_fpn_imagenet_soict", "sgd", 24000, 2000, 2000, 5),
     ):
         spec = NOTEBOOK_SPECS[model_key]
         base_cfg = load_experiment_config(ROOT / spec.soict_config)
@@ -291,6 +312,8 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
         assert cfg.training.validation_interval == expected_val
         assert cfg.training.checkpoint.interval == expected_ckpt
         assert cfg.training.early_stopping.patience == expected_patience
+        if model_key == "faster_rcnn":
+            assert cfg.training.scheduler.warmup_iters == 500
 
     # Verify UA-DETRAC mode auto-resolves 10/10/10 strides and UA-DETRAC preset schedule.
     yolo_spec = NOTEBOOK_SPECS["yolo26m"]
@@ -313,7 +336,7 @@ def test_soict_preflight_auto_strides_and_multi_dataset_guard(
     assert yolo_ua_cfg.training.early_stopping.patience == 5
 
 
-@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m"])
+@pytest.mark.parametrize("model", ["fcos", "retinanet", "detr", "yolo26m", "faster_rcnn"])
 def test_isolated_execution_without_checkout_trains_evaluates_and_infers(
     tmp_path: Path, model: str
 ) -> None:

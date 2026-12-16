@@ -5,6 +5,7 @@ Usage:
     uv run python scripts/build_kaggle_notebook.py --model retinanet
     uv run python scripts/build_kaggle_notebook.py --model detr
     uv run python scripts/build_kaggle_notebook.py --model yolo26m
+    uv run python scripts/build_kaggle_notebook.py --model faster_rcnn
     uv run python scripts/build_kaggle_notebook.py --model all
 
 Each generated notebook embeds all runtime `src/` Python modules and the model's
@@ -67,6 +68,23 @@ NOTEBOOK_SPECS = {
         experiment_id="exp05_retinanet_r50_fpn",
         soict_experiment_id="exp05_retinanet_r50_fpn_soict",
         notebook_name="train_retinanet_kaggle.ipynb",
+    ),
+    "faster_rcnn": NotebookSpec(
+        model="faster_rcnn",
+        display_name="Faster R-CNN",
+        ua_detrac_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_ua_detrac.yaml",
+        soict_config="configs/experiments/faster_rcnn_r50_fpn_imagenet_soict.yaml",
+        experiment_id="faster_rcnn_r50_fpn_imagenet_ua_detrac",
+        soict_experiment_id="faster_rcnn_r50_fpn_imagenet_soict",
+        notebook_name="train_faster_rcnn_kaggle.ipynb",
+        # None resolves schedule and warmup from the active dataset YAML
+        # (36k/3k/1k UA-DETRAC, 24k/2k/500 SOICT).
+        settings_overrides=(
+            ("max_iterations", None),
+            ("validation_interval", None),
+            ("checkpoint_interval", None),
+            ("warmup_iters", None),
+        ),
     ),
     "detr": NotebookSpec(
         model="detr",
@@ -642,7 +660,15 @@ def build_overrides(
     )
     log_interval = 2 if smoke else int(settings["log_interval"])
     timing_iters = 5 if smoke else int(settings["timing_iters"])
-    warmup_iters = 2 if smoke else int(settings["warmup_iters"])
+    warmup_iters = (
+        2
+        if smoke
+        else int(
+            base_config.training.scheduler.warmup_iters
+            if settings.get("warmup_iters") is None
+            else settings["warmup_iters"]
+        )
+    )
     patience = (
         0
         if smoke
@@ -1133,14 +1159,23 @@ def _intro_markdown(spec: NotebookSpec) -> str:
             "Mặc định `15,000` iters trên UA-DETRAC và `24,000` iters trên SOICT (đổi được trong `SETTINGS`)."
         )
     else:
-        max_iters = int(defaults["max_iterations"])
-        approx_epochs = max_iters * EPOCHS_PER_ITERATION
         backbone_note = (
             "bật **Internet** (để tải ImageNet V1 cho backbone ResNet50 tự viết và cài `pycocotools` nếu thiếu)."
         )
+        if defaults["max_iterations"] is None:
+            schedule_note = (
+                "số iteration, chu kỳ val/checkpoint và warmup lấy theo YAML của dataset đang chọn "
+                "(đổi được trong `SETTINGS`)"
+            )
+        else:
+            max_iters = int(defaults["max_iterations"])
+            approx_epochs = max_iters * EPOCHS_PER_ITERATION
+            schedule_note = (
+                f"mặc định `{max_iters:,}` iterations "
+                f"(≈ {approx_epochs:.1f} epochs trên UA-DETRAC ở `train_stride=10`, `train_batch_size=4`)"
+            )
         train_note = (
-            f"**Huấn luyện theo iteration (`global_step`):** mặc định `{max_iters:,}` iterations "
-            f"(≈ {approx_epochs:.1f} epochs trên UA-DETRAC ở `train_stride=10`, `train_batch_size=4`), "
+            f"**Huấn luyện theo iteration (`global_step`):** {schedule_note}, "
             "khởi tạo backbone ResNet50 tự viết bằng ImageNet V1 (`pretrained_backbone=True`, không dùng detector dựng sẵn)."
         )
     return f"""
@@ -1172,19 +1207,26 @@ def _intro_markdown(spec: NotebookSpec) -> str:
 def _settings_intro_markdown(spec: NotebookSpec) -> str:
     defaults = build_default_settings(spec)
     if spec.has_backbone_freeze_controls:
-        max_iters = int(defaults["max_iterations"])
-        val_interval = int(defaults["validation_interval"])
-        ckpt_interval = int(defaults["checkpoint_interval"])
         backbone_bullets = (
             "- `pretrained_backbone`: mặc định `True` (nạp ImageNet V1 cho backbone ResNet50 tự viết; đặt `False` để train từ khởi tạo ngẫu nhiên).\n"
             "- `trainable_backbone_layers`: mặc định `3` (đóng băng `conv1`, `bn1`, `layer1`; chỉ train `layer2`, `layer3`, `layer4`).\n"
             "- `freeze_backbone_bn`: mặc định `True` (đóng băng `BatchNorm2d` trong ResNet50 để ổn định ở `batch_size=4`)."
         )
-        schedule_note = (
-            f"- `max_iterations` / `validation_interval` / `checkpoint_interval`: "
-            f"mặc định `{max_iters:,} / {val_interval:,} / {ckpt_interval:,}` "
-            f"(`optimizer='{defaults['optimizer']}'`, `lr={defaults['lr']}`)."
-        )
+        if defaults["max_iterations"] is None:
+            schedule_note = (
+                "- `max_iterations` / `validation_interval` / `checkpoint_interval` / `warmup_iters`: "
+                "để `None` sẽ lấy theo YAML của dataset đang chọn; điền số nguyên nếu muốn ghi đè "
+                f"(`optimizer='{defaults['optimizer']}'`, `lr={defaults['lr']}`)."
+            )
+        else:
+            max_iters = int(defaults["max_iterations"])
+            val_interval = int(defaults["validation_interval"])
+            ckpt_interval = int(defaults["checkpoint_interval"])
+            schedule_note = (
+                f"- `max_iterations` / `validation_interval` / `checkpoint_interval`: "
+                f"mặc định `{max_iters:,} / {val_interval:,} / {ckpt_interval:,}` "
+                f"(`optimizer='{defaults['optimizer']}'`, `lr={defaults['lr']}`)."
+            )
     else:
         backbone_bullets = (
             "- `pretrained_backbone`: mặc định `True` (nạp lớp `0–10` từ `yolo26m.pt` chính thức có kiểm tra SHA-256; đặt `False` để train từ đầu).\n"

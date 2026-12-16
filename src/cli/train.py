@@ -15,6 +15,7 @@ from typing import Sequence
 
 from src.config import load_experiment_config
 from src.detectors import build_detector
+from src.detectors.local.variants import is_local_detector
 from src.training import build_training, configure_training_logging
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger.info("Logging run to %s", log_path)
 
     model = None
-    if args.resume and config.model.architecture in {"fcos", "retinanet", "yolo26m"}:
+    if args.resume and is_local_detector(config.model):
         # Restore all parameters from the checkpoint without loading external backbone weights.
         model = build_detector(replace(config.model, pretrained_backbone=False))
     trainer = build_training(config, model=model, log=logger)
