@@ -166,7 +166,7 @@ def vd_module(line, cell):
 print("Module magic %%vd_module ready. Run all module cells, then run the loader cell.")
 '''
 
-LOADER_SOURCE = r'''
+LOADER_CORE_SOURCE = r'''
 # Register embedded source cells as real Python modules in memory (no git clone)
 # and materialize the two tiny YAML/JSON config files into a temp directory.
 import importlib.abc
@@ -241,7 +241,10 @@ for rel_path, content in EMBEDDED_CONFIGS.items():
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(content, encoding="utf-8")
     CONFIG_PATHS[rel_path] = target_path
+'''
 
+# Training notebooks also bind the model's base config; other notebooks reuse the core.
+LOADER_SOURCE = LOADER_CORE_SOURCE + r'''
 BASE_CONFIG_PATH = CONFIG_PATHS["__UA_DETRAC_CONFIG__"]
 SPLIT_CONFIG_PATH = CONFIG_PATHS["__SPLIT_CONFIG__"]
 
