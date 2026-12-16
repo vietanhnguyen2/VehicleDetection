@@ -138,7 +138,7 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   chuẩn hóa bằng `data/transform.py`, rồi padding theo batch qua `data/collate.py`.
   YAML mặc định không nạp pretrained detector/backbone, train toàn bộ backbone;
   ImageNet V1 cho backbone là tùy chọn. Hướng dẫn chạy ở `docs/fcos_usage.md`.
-- **Faster R-CNN (2026-12-16, nhánh `feat/faster-rcnn-from-scratch`):** code tự viết của người phụ trách
+- **Faster R-CNN (2026-12-16, nhánh `refactor/faster-rcnn-convention`):** code tự viết của người phụ trách
   được chuyển vào codebase theo cùng convention: kiến trúc (FPN P2–P6, RPN head, RoI head) ở
   `src/models/faster_rcnn/`, matching/sampling/loss ở `src/training/faster_rcnn/`, proposal và
   postprocess ở `src/inference/faster_rcnn/`, anchor/box coder dùng chung `ops/anchors.py`,
