@@ -88,7 +88,7 @@ phạm vi vì tài nguyên, nêu rõ phần thiếu để người dùng quyết
 
 ## 3. Trạng thái hiện tại
 
-Cập nhật lần cuối: 2026-12-04. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
+Cập nhật lần cuối: 2026-12-13. **Tiến độ chi tiết, việc đang làm và bước tiếp theo
 nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau file này.**
 
 - Môi trường làm việc: server lab2 (`192.168.100.141`, Linux, dùng chung, 3× RTX 3090),
@@ -144,6 +144,11 @@ nằm trong [`docs/HANDOFF.md`](docs/HANDOFF.md) — đọc file đó ngay sau f
   Thiết kế theo paper (9 anchor, IoU 0.5/0.4, focal loss, smooth L1 β=1/9, NMS 0.5); recipe train giữ y FCOS
   để so sánh anchor-based và anchor-free có kiểm soát. Notebook Kaggle sinh bằng
   `scripts/build_kaggle_notebook.py --model fcos|retinanet|all`. Xem `docs/retinanet_usage.md`.
+
+- **YOLO26m (2026-12-13)** dùng detector PyTorch tự viết với MuSGD, ProgLoss và suy luận
+  one-to-one. Preset mặc định fine-tune backbone từ YOLO26m COCO, giữ nguyên cách khởi tạo
+  neck và head. Xem [hướng dẫn](docs/yolo_usage.md) và [preset](configs/experiments/yolo26m.yaml).
+  Đã kiểm tra trên CPU với dữ liệu mẫu. Chưa xác minh cấu hình mới trên UA-DETRAC thật.
 
 Cập nhật phần này khi các quyết định hoặc mốc triển khai thực sự thay đổi.
 Không ghi một tính năng là đã có khi mới chỉ được đề xuất.

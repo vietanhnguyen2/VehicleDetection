@@ -39,6 +39,9 @@ class BaseDetectorAdapter(nn.Module, ABC):
             ref = next(self.buffers(), None)
         return ref.device if ref is not None else torch.device("cpu")
 
+    def set_training_progress(self, completed_steps: int, max_iterations: int) -> None:
+        """Update optional loss schedules before a step, using completed optimizer updates."""
+
     @abstractmethod
     def compute_loss(
         self,
