@@ -789,16 +789,24 @@ def collect_sources(project_root: Path) -> dict[str, dict]:
             "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         }
 
+    py_files = sorted(
+        path for path in src_root.rglob("*.py") if "__pycache__" not in path.parts
+    )
     directories = sorted(
-        [src_root, *(p for p in src_root.rglob("*") if p.is_dir() and "__pycache__" not in p.parts)]
+        {
+            parent
+            for path in py_files
+            for parent in (path.parent, *path.parent.parents)
+            if parent == src_root or src_root in parent.parents
+        }
     )
     for directory in directories:
         name = ".".join(directory.relative_to(root).parts)
         init = directory / "__init__.py"
         add(name, init if init.is_file() else None, True)
 
-    for path in sorted(src_root.rglob("*.py")):
-        if path.name != "__init__.py" and "__pycache__" not in path.parts:
+    for path in py_files:
+        if path.name != "__init__.py":
             add(".".join(path.relative_to(root).with_suffix("").parts), path, False)
 
     return dict(sorted(sources.items()))
